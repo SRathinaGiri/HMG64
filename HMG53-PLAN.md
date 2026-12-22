@@ -19,6 +19,7 @@ UNICODE and ANSI library modes both build, no new DLLs to ship.
 | 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | |
 | 6 | IDE: report preview stops waiting after 60 s | IDE fix | |
 | 7 | IDE: the build's compiler warnings (`_IDE_GRIDTESTOUT`) | IDE | |
+| 8 | HTTP: a limit for the whole call, and cut-off answers detected | library fix | done, to be tried |
 
 Not planned, by decision (2026/12/22): forms in subfolders of the project folder, and several
 projects in one folder. HMG keeps one project in one folder, so every form in the folder
@@ -58,3 +59,14 @@ the client DLL stays the user's (no new DLLs shipped with HMG).
   where it was.
 - 5: the editor refuses UTF-16 BE and BOM-less UTF-16 files ("not a text file").
 - 6: the report preview waits for `RePreviewSemaforo.Txt` with no time limit.
+
+## 8. HTTP: whole-call limit, cut-off answers
+
+From danielmaximiliano's forum post of 2026/12/22; both confirmed in 5.2.2 with a local server.
+
+- `aResult[ 5 ]` is .T. only when the whole answer came (the same position as in Workspace).
+- WinHTTP reports a normal end when the server closes before `Content-Length` bytes came, so the
+  bytes are counted too: error 12030 "read, 7 of 100 bytes". Not for HEAD, 204, 304 or gzip.
+- `nTimeoutMs`, when given, limits the whole call. The request runs asynchronously inside the
+  function, so the limit also covers name lookup, redirects and sending. Not given: as before.
+- Tests: `tests\unit\http`, 15 new checks, all failing on 5.2.2.

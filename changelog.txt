@@ -4,6 +4,12 @@
      designer marked the form as saved. The form stays modified; New Form / Module / Include /
      Report stop instead of listing a file that is not there; the build stops instead of using
      the old .hbp. IDE\Source\ide_save.prg; tests\unit\idesave (17 checks)
+   - HMG_HttpGet / HMG_HttpPost / HMG_HttpRequest: a new fifth element, .T. only when the whole answer
+     came. A server that closed before sending its Content-Length gave status 200, part of the body
+     and no error; now the error says how many bytes came. nTimeoutMs, when given, limits the whole
+     call, redirects and body included (until now each step, so a server sending a byte at a time
+     never timed out): a call that passes a short limit for a long download needs a longer one.
+     Without nTimeoutMs nothing changes. Reported by danielmaximiliano. tests\unit\http (38 checks)
 
 -HMG 5.2.2 2026/11/22
    - The installed folder no longer holds the test suite (tests\) or the developers' notes

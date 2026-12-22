@@ -3,7 +3,7 @@
  * system's certificates, the user's proxy settings, redirects and gzip/deflate.
  *
  * HMG_HTTPREQUEST( cMethod, cUrl [, cBody] [, aHeaders] [, nTimeoutMs] [, cContentType] )
- *    -> { nStatus, cBody, cError, cHeaders }
+ *    -> { nStatus, cBody, cError, cHeaders, lComplete }
  *
  *  nStatus   the HTTP status (200, 404 ...), 0 when no answer came (cError says why)
  *  cBody     the response bytes as received (UTF-8 stays UTF-8); a UTF-16 response (a
@@ -11,9 +11,16 @@
  *            strings, as HMG converts any Windows text
  *  cError    "" or "WinHTTP <code>: <Windows' message>"
  *  cHeaders  the response headers, one per line (CR LF)
+ *  lComplete .T. only when the whole answer came (5.3). A connection lost in the middle leaves
+ *            nStatus 200 with the bytes that came: .F. here, and cError says why. (With no
+ *            Content-Length and no chunks the server's close is the end: nothing to check.)
  *
  * aHeaders: "Name: value" strings or { cName, cValue } pairs. The call waits for the
- * answer (nTimeoutMs, default 30000, for each step: resolve, connect, send, receive).
+ * answer. nTimeoutMs, when given, limits the whole call, redirects and body included (5.3;
+ * until then each step). Without it each step (resolve, connect, send, each read) may take
+ * 30 s, so a long download that keeps coming is not cut.
+ * WinHTTP's own timeouts are per step and a synchronous call cannot be interrupted, so the
+ * request runs asynchronously and this thread waits for each step until the limit.
  * HMG_HttpGet() / HMG_HttpPost() (h_http.prg) are the short forms.
  */
 
@@ -38,6 +45,86 @@
    #define WINHTTP_DECOMPRESSION_FLAG_ALL        3
 #endif
 
+typedef struct
+{
+   HANDLE         hDone;       /* a step ended: dwErr and dwInfo are set */
+   HANDLE         hClosed;     /* WinHTTP is through with the request, this struct and the buffers */
+   volatile DWORD dwErr;
+   volatile DWORD dwInfo;      /* bytes available / read */
+   ULONGLONG      nEnd;        /* GetTickCount64() limit of the whole call, 0 = none */
+} HTTP_CTX;
+
+/* on a WinHTTP thread: no Harbour calls here */
+static void CALLBACK http_callback( HINTERNET h, DWORD_PTR dwContext, DWORD dwStatus, LPVOID pInfo, DWORD dwLen )
+{
+   HTTP_CTX * pCtx = ( HTTP_CTX * ) dwContext;
+
+   ( void ) h;
+   if( pCtx == NULL )
+      return;
+   switch( dwStatus )
+   {
+      case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+      case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+         pCtx->dwErr = 0;
+         break;
+      case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+         pCtx->dwErr  = 0;
+         pCtx->dwInfo = *( DWORD * ) pInfo;
+         break;
+      case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+         pCtx->dwErr  = 0;
+         pCtx->dwInfo = dwLen;
+         break;
+      case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+         pCtx->dwErr = ( ( WINHTTP_ASYNC_RESULT * ) pInfo )->dwError;
+         break;
+      case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+         SetEvent( pCtx->hClosed );
+         return;
+      default:
+         return;
+   }
+   SetEvent( pCtx->hDone );
+}
+
+/* waits for the step just started (fStarted: what the WinHTTP call returned) -> 0 or the error */
+static DWORD http_wait( HTTP_CTX * pCtx, BOOL fStarted )
+{
+   DWORD dwMs = INFINITE;   /* WinHTTP's own timeouts end the step */
+
+   if( ! fStarted )
+      return GetLastError();
+   if( pCtx->nEnd )
+   {
+      ULONGLONG nNow = GetTickCount64();
+      dwMs = pCtx->nEnd > nNow ? ( DWORD ) ( pCtx->nEnd - nNow ) : 0;
+   }
+   if( WaitForSingleObject( pCtx->hDone, dwMs ) != WAIT_OBJECT_0 )
+      return ERROR_WINHTTP_TIMEOUT;
+   return pCtx->dwErr;
+}
+
+/* the Content-Length the body must reach; HB_FALSE when there is none to check: not sent, no
+   body by definition (HEAD, 204, 304), or a gzip body, counted here after decompression */
+static HB_BOOL http_length( HINTERNET hRequest, const char * szMethod, DWORD dwStatus, ULONGLONG * pnLength )
+{
+   WCHAR w[ 64 ];
+   DWORD dwLen = sizeof( w );
+
+   if( hb_stricmp( szMethod, "HEAD" ) == 0 || dwStatus == 204 || dwStatus == 304 )
+      return HB_FALSE;
+   if( WinHttpQueryHeaders( hRequest, WINHTTP_QUERY_CONTENT_ENCODING, WINHTTP_HEADER_NAME_BY_INDEX,
+                            w, &dwLen, WINHTTP_NO_HEADER_INDEX ) || GetLastError() == ERROR_INSUFFICIENT_BUFFER )
+      return HB_FALSE;
+   dwLen = sizeof( w );
+   if( ! WinHttpQueryHeaders( hRequest, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX,
+                              w, &dwLen, WINHTTP_NO_HEADER_INDEX ) )
+      return HB_FALSE;
+   *pnLength = _wcstoui64( w, NULL, 10 );   /* text, not a DWORD: may be over 4 GB */
+   return HB_TRUE;
+}
+
 static WCHAR * http_wide( const char * s )   /* Harbour string -> UTF-16, hb_xfree() it */
 {
    return ( WCHAR * ) hb_osStrU16Encode( s ? s : "" );
@@ -46,7 +133,7 @@ static WCHAR * http_wide( const char * s )   /* Harbour string -> UTF-16, hb_xfr
 static void http_seterror( PHB_ITEM pResult, DWORD dwErr, const char * szWhere )
 {
    WCHAR  w[ 512 ];
-   char   szHead[ 96 ];
+   char   szHead[ 128 ];
    char * szMsg = NULL;
    DWORD  n = FormatMessageW( FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                               GetModuleHandleW( L"winhttp.dll" ), dwErr, 0, w, 511, NULL );
@@ -113,7 +200,7 @@ static HB_BOOL http_isutf16( const char * pData, HB_SIZE nData, const WCHAR * wH
 
 HB_FUNC( HMG_HTTPREQUEST )
 {
-   PHB_ITEM        pResult  = hb_itemArrayNew( 4 );
+   PHB_ITEM        pResult  = hb_itemArrayNew( 5 );
    const char *    szMethod = hb_parclen( 1 ) > 0 ? hb_parc( 1 ) : "GET";
    const char *    szUrl    = hb_parc( 2 );
    const char *    pBody    = hb_parc( 3 );
@@ -128,11 +215,19 @@ HB_FUNC( HMG_HTTPREQUEST )
    char *          pData = NULL;
    HB_SIZE         nData = 0, nAlloc = 0;
    const char *    szWhere = "";
+   char            szShort[ 80 ];
+   HTTP_CTX        ctx;
+   HB_BOOL         fCallback = HB_FALSE, fComplete = HB_FALSE;
+
+   memset( &ctx, 0, sizeof( ctx ) );
+   if( HB_ISNUM( 5 ) && hb_parni( 5 ) > 0 )
+      ctx.nEnd = GetTickCount64() + ( ULONGLONG ) nTimeout;
 
    hb_arraySetNI( pResult, 1, 0 );
    hb_arraySetC( pResult, 2, "" );
    hb_arraySetC( pResult, 3, "" );
    hb_arraySetC( pResult, 4, "" );
+   hb_arraySetL( pResult, 5, HB_FALSE );
 
    if( szUrl == NULL || *szUrl == 0 )
    {
@@ -170,10 +265,10 @@ HB_FUNC( HMG_HTTPREQUEST )
    }
 
    hSession = WinHttpOpen( L"HMG5 (WinHTTP)", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
+                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC );
    if( hSession == NULL )   /* before Windows 8.1 */
       hSession = WinHttpOpen( L"HMG5 (WinHTTP)", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
+                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC );
    if( hSession == NULL )
    {
       dwErr = GetLastError();
@@ -206,6 +301,21 @@ HB_FUNC( HMG_HTTPREQUEST )
       szWhere = "request";
       goto done;
    }
+   {
+      DWORD_PTR dwCtx = ( DWORD_PTR ) &ctx;
+      ctx.hDone   = CreateEventW( NULL, FALSE, FALSE, NULL );
+      ctx.hClosed = CreateEventW( NULL, FALSE, FALSE, NULL );
+      if( ctx.hDone == NULL || ctx.hClosed == NULL ||
+          ! WinHttpSetOption( hRequest, WINHTTP_OPTION_CONTEXT_VALUE, &dwCtx, sizeof( dwCtx ) ) ||
+          WinHttpSetStatusCallback( hRequest, http_callback, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS |
+                                    WINHTTP_CALLBACK_FLAG_HANDLES, 0 ) == WINHTTP_INVALID_STATUS_CALLBACK )
+      {
+         dwErr = GetLastError();
+         szWhere = "request";
+         goto done;
+      }
+      fCallback = HB_TRUE;
+   }
    WinHttpSetTimeouts( hRequest, nTimeout, nTimeout, nTimeout, nTimeout );   /* the request's own copy */
    {
       DWORD dwWait = ( DWORD ) nTimeout;
@@ -237,17 +347,17 @@ HB_FUNC( HMG_HTTPREQUEST )
       }
    }
 
-   if( ! WinHttpSendRequest( hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                             nBody ? ( LPVOID ) pBody : WINHTTP_NO_REQUEST_DATA,
-                             ( DWORD ) nBody, ( DWORD ) nBody, 0 ) )
+   dwErr = http_wait( &ctx, WinHttpSendRequest( hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                                nBody ? ( LPVOID ) pBody : WINHTTP_NO_REQUEST_DATA,
+                                                ( DWORD ) nBody, ( DWORD ) nBody, ( DWORD_PTR ) &ctx ) );
+   if( dwErr )
    {
-      dwErr = GetLastError();
       szWhere = "send";
       goto done;
    }
-   if( ! WinHttpReceiveResponse( hRequest, NULL ) )
+   dwErr = http_wait( &ctx, WinHttpReceiveResponse( hRequest, NULL ) );
+   if( dwErr )
    {
-      dwErr = GetLastError();
       szWhere = "receive";
       goto done;
    }
@@ -273,13 +383,14 @@ HB_FUNC( HMG_HTTPREQUEST )
 
    for( ;; )
    {
-      DWORD dwAvail = 0, dwRead = 0;
-      if( ! WinHttpQueryDataAvailable( hRequest, &dwAvail ) )
+      DWORD dwAvail, dwRead;
+      dwErr = http_wait( &ctx, WinHttpQueryDataAvailable( hRequest, NULL ) );
+      if( dwErr )
       {
-         dwErr = GetLastError();
          szWhere = "read";
          break;
       }
+      dwAvail = ctx.dwInfo;
       if( dwAvail == 0 )
          break;
       if( nData + dwAvail + 2 > nAlloc )
@@ -287,18 +398,33 @@ HB_FUNC( HMG_HTTPREQUEST )
          nAlloc = ( nData + dwAvail + 2 ) * 2;
          pData = ( char * ) ( pData ? hb_xrealloc( pData, nAlloc ) : hb_xgrab( nAlloc ) );
       }
-      if( ! WinHttpReadData( hRequest, pData + nData, dwAvail, &dwRead ) )
+      dwErr = http_wait( &ctx, WinHttpReadData( hRequest, pData + nData, dwAvail, NULL ) );
+      if( dwErr )
       {
-         dwErr = GetLastError();
          szWhere = "read";
          break;
       }
+      dwRead = ctx.dwInfo;
       nData += dwRead;
       if( dwRead == 0 )
          break;
    }
 
+   if( dwErr == 0 )
+   {  /* WinHTTP reports a normal end when the server closes before Content-Length bytes came */
+      ULONGLONG nLength = 0;
+      if( http_length( hRequest, szMethod, dwStatus, &nLength ) && ( ULONGLONG ) nData < nLength )
+      {
+         dwErr = ERROR_WINHTTP_CONNECTION_ERROR;
+         hb_snprintf( szShort, sizeof( szShort ), "read, %I64u of %I64u bytes", ( ULONGLONG ) nData, nLength );
+         szWhere = szShort;
+      }
+      else
+         fComplete = HB_TRUE;
+   }
+
    hb_arraySetNI( pResult, 1, ( int ) dwStatus );
+   hb_arraySetL( pResult, 5, fComplete );
    if( pData && nData > 0 )
    {
       if( http_isutf16( pData, nData, wRaw ) )
@@ -321,12 +447,19 @@ HB_FUNC( HMG_HTTPREQUEST )
 done:
    if( dwErr )
       http_seterror( pResult, dwErr, szWhere );
+   if( hRequest )
+   {  /* first of all: ends a step still running, which may be writing into pData and ctx */
+      if( WinHttpCloseHandle( hRequest ) && fCallback )
+         WaitForSingleObject( ctx.hClosed, INFINITE );
+   }
+   if( ctx.hDone )
+      CloseHandle( ctx.hDone );
+   if( ctx.hClosed )
+      CloseHandle( ctx.hClosed );
    if( pData )
       hb_xfree( pData );
    if( wRaw )
       hb_xfree( wRaw );
-   if( hRequest )
-      WinHttpCloseHandle( hRequest );
    if( hConnect )
       WinHttpCloseHandle( hConnect );
    if( hSession )

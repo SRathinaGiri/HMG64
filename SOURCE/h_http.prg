@@ -6,7 +6,9 @@
  *   a := HMG_HttpRequest( cMethod, cUrl [, cBody] [, aHeaders] [, nTimeoutMs] [, cContentType] )
  *
  *   a[ 1 ] status (200 ...; 0 when no answer came), a[ 2 ] body, a[ 3 ] error text ("" when
- *   fine), a[ 4 ] response headers. The call waits for the answer.
+ *   fine), a[ 4 ] response headers, a[ 5 ] .T. when the whole answer came (5.3): test it
+ *   before using data that must not be cut short. The call waits for the answer; nTimeoutMs
+ *   limits the whole call (5.3), without it each step may take 30 s.
  */
 
 #include "hmg.ch"
