@@ -2535,8 +2535,34 @@ HB_FUNC( IDEED_SETCAPTION )
    }
 }
 
+/* UTF-16 without a BOM: 3 = LE, 4 = BE, 0 = not UTF-16 text. Asked only for bytes with a NUL in
+   them, which no UTF-8 or ANSI text has. At least two thirds of the characters must be ASCII,
+   as in any source file, and none a control character, so a binary file is still refused. */
+static int ed_utf16guess( const char * b, HB_SIZE n )
+{
+   const unsigned char * u = ( const unsigned char * ) b;
+   int nEnc;
+   if( n < 2 || n % 2 )
+      return 0;
+   for( nEnc = 3; nEnc <= 4; nEnc++ )
+   {
+      HB_SIZE i, nAscii = 0;
+      for( i = 0; i < n; i += 2 )
+      {
+         unsigned c = nEnc == 3 ? ( unsigned ) ( u[ i ] | u[ i + 1 ] << 8 ) : ( unsigned ) ( u[ i ] << 8 | u[ i + 1 ] );
+         if( ( c < 32 && c != 9 && c != 10 && c != 12 && c != 13 && c != 26 ) || c >= 0xFFFE )
+            break;
+         if( c < 128 )
+            nAscii++;
+      }
+      if( i >= n && nAscii * 3 >= n )
+         return nEnc;
+   }
+   return 0;
+}
+
 /* IDEED_SETBYTES( hView, cFileBytes, nDefaultEnc ) -> { nEnc, lBOM, lCRLF } or NIL (binary file)
-   nEnc: 1 UTF-8, 2 ANSI, 3 UTF-16 LE. nDefaultEnc: for a file of plain ASCII. */
+   nEnc: 1 UTF-8, 2 ANSI, 3 UTF-16 LE, 4 UTF-16 BE. nDefaultEnc: for a file of plain ASCII. */
 HB_FUNC( IDEED_SETBYTES )
 {
    EDDOC * d = ed_doc( PARHWND( 1 ) );
@@ -2551,14 +2577,28 @@ HB_FUNC( IDEED_SETBYTES )
 
    if( ! d )
       return;
+   nEnc = 0;
    if( n >= 2 && ( unsigned char ) b[ 0 ] == 0xFF && ( unsigned char ) b[ 1 ] == 0xFE )
-   {
       nEnc = 3;
+   else if( n >= 2 && n % 2 == 0 && ( unsigned char ) b[ 0 ] == 0xFE && ( unsigned char ) b[ 1 ] == 0xFF )
+      nEnc = 4;
+   if( nEnc )
+   {
       bBom = TRUE;
-      m = ( int ) ( ( n - 2 ) / 2 );
+      b += 2;
+      n -= 2;
+   }
+   else if( n && memchr( b, 0, n ) )
+      nEnc = ed_utf16guess( b, n );
+   if( nEnc )
+   {
+      m = ( int ) ( n / 2 );
       w = ( WCHAR * ) hb_xgrab( ( m + 1 ) * sizeof( WCHAR ) );
-      memcpy( w, b + 2, m * sizeof( WCHAR ) );
+      memcpy( w, b, m * sizeof( WCHAR ) );
       w[ m ] = 0;
+      if( nEnc == 4 )
+         for( j = 0; j < m; j++ )
+            w[ j ] = ( WCHAR ) ( w[ j ] << 8 | w[ j ] >> 8 );
    }
    else
    {
@@ -2667,14 +2707,17 @@ HB_FUNC( IDEED_GETBYTES )
       else
          x[ k++ ] = d->text[ i ];
    }
-   if( nEnc == 3 )
+   if( nEnc == 3 || nEnc == 4 )
    {
       out = ( char * ) hb_xgrab( k * 2 + 3 );
       if( bBom )
       {
-         out[ nOut++ ] = ( char ) 0xFF;
-         out[ nOut++ ] = ( char ) 0xFE;
+         out[ nOut++ ] = ( char ) ( nEnc == 3 ? 0xFF : 0xFE );
+         out[ nOut++ ] = ( char ) ( nEnc == 3 ? 0xFE : 0xFF );
       }
+      if( nEnc == 4 )
+         for( i = 0; i < k; i++ )
+            x[ i ] = ( WCHAR ) ( x[ i ] << 8 | x[ i ] >> 8 );
       memcpy( out + nOut, x, k * 2 );
       nOut += k * 2;
    }
