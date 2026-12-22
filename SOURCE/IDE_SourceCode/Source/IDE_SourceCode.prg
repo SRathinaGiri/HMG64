@@ -1504,6 +1504,11 @@ PROCEDURE AutoBuild()
       DEFINE TIMER Tmr_HbpTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_HbpTest.Enabled := .F., ;
          nParameterCount := 1, cParameters := { hb_argv( 2 ) }, OpenProject(), SaveProject(), ;
          HB_MEMOWRIT( hb_argv( 3 ), IDE_HbpBuildText( HB_MEMOREAD( hb_argv( 2 ) ) ) ), ExitProcess( 0 ) )
+   ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/BUILDTEST" .AND. ! Empty( hb_argv( 2 ) )
+      // HMG5 5.3 test mode (tests/ide): IDE.exe /buildtest <project.hbp> opens the project, builds and
+      // runs it as F5 does; the IDE stays open (a build's window ends this action), the test closes it
+      DEFINE TIMER Tmr_BuildTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_BuildTest.Enabled := .F., ;
+         nParameterCount := 1, cParameters := { hb_argv( 2 ) }, OpenProject(), RunApplication() )
    ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/FORM" .AND. ! Empty( hb_argv( 2 ) )
       // HMG5: IDE.exe /form <file.fmg> opens one form in the designer, without a project
       DEFINE TIMER Tmr_OpenForm OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_OpenForm.Enabled := .F., _Open( hb_argv( 2 ) ) )
@@ -30500,8 +30505,8 @@ Local xName, cMain, cOldProject := ProjectName
 		Projectname := HB_ULEFT ( ProjectName , HMG_LEN(ProjectName) - 4 )
 	EndIf
 
-	// HMG5: a space anywhere in the path (as before); the others in the file name only (a folder may have a dot)
-	if HB_UAT ( ' ' , ProjectName ) > 0
+	// HMG5: checked in the file name only: a folder may have a dot and, since 5.3, spaces
+	if HB_UAT ( ' ' , hb_FNameName( ProjectName ) + hb_FNameExt( ProjectName ) ) > 0
 		MsgStop (aMsgs [ 222 ],'HMG IDE')
 		RETURN
 	endif
@@ -40059,7 +40064,7 @@ disablewindow (getformhandle('properties'))
 	ENDIF
 
 	if file ( cHmgFolder + "\BUILD64.BAT" )
-		EXECUTE FILE cHmgFolder + "\BUILD64.BAT " + cOption + cProjectBaseName + '.hbp ' + cProjectBaseName + '.hbc' WAIT HIDE
+		EXECUTE FILE '"' + cHmgFolder + '\BUILD64.BAT" ' + cOption + '"' + cProjectBaseName + '.hbp" "' + cProjectBaseName + '.hbc"' WAIT HIDE   // HMG5 5.3: quoted, folders may have spaces
 	else
 		msgstop (cHmgFolder + "\BUILD64.BAT " + 'Not Found!','HMG-IDE')
 	endif

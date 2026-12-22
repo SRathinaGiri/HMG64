@@ -72,7 +72,7 @@ PROCEDURE IDE_EditFile( cFile, nLine )
    ELSEIF HB_ISNUMERIC( nLine ) .AND. nLine > 0
       IDE_OpenAtLine( cFile, nLine, .T. )
    ELSE
-      EXECUTE FILE ProgramEditor PARAMETERS cFile
+      EXECUTE FILE ProgramEditor PARAMETERS '"' + cFile + '"'
    ENDIF
 RETURN
 

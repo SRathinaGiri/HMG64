@@ -10,6 +10,10 @@
      call, redirects and body included (until now each step, so a server sending a byte at a time
      never timed out): a call that passes a short limit for a long download needs a longer one.
      Without nTimeoutMs nothing changes. Reported by danielmaximiliano. tests\unit\http (38 checks)
+   - IDE: a project may be in a folder whose name has spaces (C:\HMG Projects\Billing). New Project
+     refused it and Build did not quote the path. The project's own name still has no spaces.
+     build64.bat takes a quoted full path as its first parameter. Suggested by danielmaximiliano.
+     tests\ide (New Project, F5, HMGEdit and build64 in folders with spaces)
 
 -HMG 5.2.2 2026/11/22
    - The installed folder no longer holds the test suite (tests\) or the developers' notes

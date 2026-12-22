@@ -13,7 +13,7 @@ UNICODE and ANSI library modes both build, no new DLLs to ship.
 | # | Item | Kind | Status |
 |---|------|------|--------|
 | 1 | IDE: say so when a file cannot be saved | IDE fix | done, to be tried |
-| 2 | IDE: projects in folders whose names have spaces | IDE | |
+| 2 | IDE: projects in folders whose names have spaces | IDE | done, to be tried |
 | 3 | PostgreSQL: `hbpgsql` for HMG5, optional | library | |
 | 4 | IDE: the .hbp's option and comment lines keep their place | IDE fix | |
 | 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | |
@@ -42,10 +42,18 @@ word, and the designer cleared its "modified" flag anyway.
 
 ## 2. Folders with spaces
 
-`NewProject` refuses any path with a space, and build64.bat / the IDE's build command do
-not quote the project path. Allow spaces in the folder names; keep module and form names
-without spaces (no change to how hbmk2 reads the .hbp). Checked with a real build in a
-folder such as `C:\HMG Projects\Billing`.
+`NewProject` refused any path with a space, and the IDE's build command did not quote the
+project path. Spaces are now allowed in the folder names; project, module and form names stay
+without spaces (no change to how hbmk2 reads the .hbp).
+
+- IDE: New Project checks only the file name; the build command and the file given to an
+  external editor are quoted.
+- build64.bat: a quoted full path may be the first parameter; the built program is started as
+  `.\name.exe`, also where Windows is set not to search the current folder.
+- HMG itself still belongs in a folder without spaces (C:\HMG5): build64.bat does not quote
+  its own folder.
+- Tests: `tests\ide`: New Project, F5 (`IDE.exe /buildtest`), HMGEdit's build and build64 in
+  folders with spaces; a space in the project's own name is still refused.
 
 ## 3. PostgreSQL
 

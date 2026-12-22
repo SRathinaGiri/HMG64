@@ -57,7 +57,7 @@ rem   /n   no run after build
 rem   /d   enabled debugger
 rem   /c   console mode
 
-if "%1"=="" goto VERSION
+if "%~1"=="" goto VERSION
 if /I [%1]==[/n] set runafterbuild=.f.
 if /I [%1]==[/n] shift
    
@@ -191,5 +191,5 @@ if errorlevel 1 goto END
 CD /D %other%
 :RUNAPP
 if [%runafterbuild%]==[.f.] goto END
-if exist "%~n1".exe "%~n1".exe
+if exist "%~n1".exe ".\%~n1.exe"
 :END
