@@ -27276,8 +27276,9 @@ Local b
 			OpenFormName := ALLTRIM(OpenFormName) + '.fmg'
 		EndIf
 
-		SaveString ( OpenFormName , Code )
-		DesignFormModified := .F.
+		If SaveString ( OpenFormName , Code )   // HMG5 5.3: still modified when not saved
+			DesignFormModified := .F.
+		EndIf
 
 	EndIf
 
@@ -30469,7 +30470,9 @@ Local Item
 
 	AEval( IDE_HbpKeepGet(), {| c | Project += c + CRLF } )   // HMG5 5.2
 
-	SaveString ( ProjectName , Project )
+	If ! SaveString ( ProjectName , Project )   // HMG5 5.3: one message, not one per file
+		RETURN
+	EndIf
 
 	SaveResources()
 
@@ -31541,14 +31544,18 @@ Local lRetVal := .T.
 		If File ( Result )
 
 			If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
-				SaveString ( Result , cFormContent  )
+				If ! SaveString ( Result , cFormContent  )
+					RETURN (.F.)
+				EndIf
 			Else
 				RETURN (.F.)
 			EndIf
 
 		Else
 
-			SaveString ( Result , cFormContent )
+			If ! SaveString ( Result , cFormContent )
+				RETURN (.F.)
+			EndIf
 
 		EndIf
 
@@ -31564,7 +31571,9 @@ Local lRetVal := .T.
 
 			If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
 
-				SaveString ( Result , cFormContent )
+				If ! SaveString ( Result , cFormContent )
+					RETURN (.F.)
+				EndIf
 	
 			Else
 
@@ -31574,7 +31583,9 @@ Local lRetVal := .T.
 
 		Else
 
-			SaveString ( Result , cFormContent )
+			If ! SaveString ( Result , cFormContent )
+				RETURN (.F.)
+			EndIf
 
 		EndIf
 
@@ -31664,7 +31675,9 @@ Local cProgram := ''
 
 		If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
 
-			SaveString ( Result , cProgram )
+			If ! SaveString ( Result , cProgram )
+				RETURN
+			EndIf
 
 		Else
 
@@ -31674,7 +31687,9 @@ Local cProgram := ''
 
 	Else
 
-		SaveString ( Result , cProgram )
+		If ! SaveString ( Result , cProgram )
+			RETURN
+		EndIf
 
 	EndIf
 
@@ -31755,11 +31770,7 @@ Local lFound
 
 	Next i
 
-	If lFound == .F.
-
-		Project.List_3.AddItem ( Result )
-
-	Else
+	If lFound == .T.
 
 		If !MsgYesNo(Result +' already exists. Overwrite it ?')
 			RETURN
@@ -31767,15 +31778,14 @@ Local lFound
 
 	EndIf
 
-	IF _REPORTTYPE == 'OLD'
+	// HMG5 5.3: listed only once the file exists (the OLD and NEW templates were the same text)
+	If ! SaveString ( Result , 'DEFINE REPORT TEMPLATE' +CRLF + 'END REPORT')
+		RETURN
+	EndIf
 
-		SaveString ( Result , 'DEFINE REPORT TEMPLATE' +CRLF + 'END REPORT')
-
-	ELSEIF _REPORTTYPE == 'NEW'
-
-		SaveString ( Result , 'DEFINE REPORT TEMPLATE' +CRLF + 'END REPORT')
-
-	ENDIF
+	If lFound == .F.
+		Project.List_3.AddItem ( Result )
+	EndIf
 
 	Project.Tab_1.Value := 4
 	Project.List_3.Value := Project.List_3.ItemCount
@@ -39946,7 +39956,9 @@ PUBLIC cInclude			:= ''
 	c := HB_MEMOREAD ( cProjectFile )
 	o := IDE_HbpBuildText( c )
 
-	SaveString ( cProjectBaseName + '.hbp' , o )
+	If ! SaveString ( cProjectBaseName + '.hbp' , o )   // HMG5 5.3: not with the old .hbp
+		RETURN
+	EndIf
 
 	* Parameters definition ***********************************************
 
@@ -42531,12 +42543,17 @@ Local cReport
 RETURN
 
 *-----------------------------------------------------------------------------*
-PROCEDURE SaveString ( cFileName , cString, lUTF8 )
+FUNCTION SaveString ( cFileName , cString, lUTF8 )
 *-----------------------------------------------------------------------------*
- Local nOutfile := NIL
-   lUTF8 := NIL
-   
-   HB_MEMOWRIT (cFileName, cString)
+// HMG5 5.3: returns .T. when saved; when Windows refuses, says why (ide_save.prg) and returns .F.
+// Until 5.3 a refused save (read-only file, no permission, file open elsewhere) was silent.
+ Local cWhy := ''
+   HB_SYMBOL_UNUSED( lUTF8 )
+
+   IF ! IDE_SaveText( cFileName , cString , @cWhy )
+      MsgStop ( 'The file could not be saved:' + CRLF + CRLF + cFileName + CRLF + CRLF + cWhy , 'HMG IDE' )
+      RETURN .F.
+   ENDIF
 
 /*
 	nOutfile := FCREATE( cFileName , FC_NORMAL)
@@ -42551,7 +42568,7 @@ PROCEDURE SaveString ( cFileName , cString, lUTF8 )
 
         FCLOSE(nOutfile)
 */
-RETURN
+RETURN .T.
 
 *-----------------------------------------------------------------------------*
 FUNCTION GetPaperSize()
@@ -43888,7 +43905,9 @@ Local cProgram := ''
 
 		If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
 
-			SaveString ( Result , cProgram )
+			If ! SaveString ( Result , cProgram )
+				RETURN
+			EndIf
 
 		Else
 
@@ -43898,7 +43917,9 @@ Local cProgram := ''
 
 	Else
 
-		SaveString ( Result , cProgram )
+		If ! SaveString ( Result , cProgram )
+			RETURN
+		EndIf
 
 	EndIf
 
@@ -44640,7 +44661,9 @@ Local i, item
 	cModule += '' + CRLF
 	cModule += 'RETURN Nil' + CRLF
 
-	SaveString ( cFileName , cModule )
+	If ! SaveString ( cFileName , cModule )
+		RETURN .f.
+	EndIf
 
 	Project.List_1.AddItem ( cFileName )
 

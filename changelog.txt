@@ -1,3 +1,10 @@
+-HMG 5.3 (in progress, HMG53-PLAN.md)
+   - IDE: a file that cannot be saved is reported, with the reason (read-only, folder missing, no
+     permission, open in another program, disk full); until now the save failed silently and the
+     designer marked the form as saved. The form stays modified; New Form / Module / Include /
+     Report stop instead of listing a file that is not there; the build stops instead of using
+     the old .hbp. IDE\Source\ide_save.prg; tests\unit\idesave (17 checks)
+
 -HMG 5.2.2 2026/11/22
    - The installed folder no longer holds the test suite (tests\) or the developers' notes
      (design documents, plans, TOOLCHAIN.md, the repository README.md); they stay in the source
