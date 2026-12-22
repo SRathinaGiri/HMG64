@@ -80,8 +80,9 @@ function Remove-TestOutput ($root) {
 Step "Copying HMG to $Dest"
 Copy-Tree $HmgDir $Dest @(
    '/XD', '.git', 'mingw64', 'harbour64', 'tools', 'dist', '.hbmk', 'hmg-workspace',   # hmg-workspace: skill test runs
-   '/XF', '.gitattributes', '.gitignore', 'AUDIT.md', 'unins000.dat', 'unins000.exe', 'hmg.ini', 'hmgedit.ini', 'build.log', 'error.log', '*.o',
-          'hbmk.log', 'windres.log', '_temp.rc', '_hmg_resconfig.h', 'ErrorLog.htm')   # build by-products (samples built here)
+   '/XF', '.git', '.gitattributes', '.gitignore', 'AUDIT.md', 'unins000.dat', 'unins000.exe', 'hmg.ini', 'hmgedit.ini', 'ide.ini', 'recent.ini', 'build.log', 'error.log', '*.o',
+          'hbmk.log', 'windres.log', '_temp.rc', '_hmg_resconfig.h', 'ErrorLog.htm',   # build by-products (samples built here)
+          (Join-Path $HmgDir 'SOURCE\IDE_SourceCode\IDE.exe'), (Join-Path $HmgDir 'SOURCE\IDE_SourceCode\HMGEdit.exe'))   # they ship in IDE\
 Copy-Item (Join-Path $HmgDir 'dist\HMG5-README.txt') (Join-Path $Dest 'README-HMG5.txt')
 
 # ---- 2. GCC, trimmed ----------------------------------------------------------------------
