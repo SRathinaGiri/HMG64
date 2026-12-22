@@ -14,6 +14,13 @@
      refused it and Build did not quote the path. The project's own name still has no spaces.
      build64.bat takes a quoted full path as its first parameter. Suggested by danielmaximiliano.
      tests\ide (New Project, F5, HMGEdit and build64 in folders with spaces)
+   - IDE: option and comment lines of a .hbp keep their place when the project is saved; they were
+     moved after the modules. Suggested by danielmaximiliano. tests\unit\buildlog, tests\ide
+   - Editor: UTF-16 files, big-endian or without a BOM, open and are saved as they were; they were
+     refused as "not a text file". Suggested by danielmaximiliano. IDE.exe /edtest
+   - IDE: the report preview no longer waits for ever when the preview program cannot start or is
+     stopped: after 60 seconds without a preview the IDE asks whether to keep waiting. An open
+     preview may be read for any time. Suggested by danielmaximiliano. tests\unit\buildlog, tests\ide
 
 -HMG 5.2.2 2026/11/22
    - The installed folder no longer holds the test suite (tests\) or the developers' notes

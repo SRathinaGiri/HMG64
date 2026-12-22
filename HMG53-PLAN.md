@@ -15,10 +15,10 @@ UNICODE and ANSI library modes both build, no new DLLs to ship.
 | 1 | IDE: say so when a file cannot be saved | IDE fix | done, to be tried |
 | 2 | IDE: projects in folders whose names have spaces | IDE | done, to be tried |
 | 3 | PostgreSQL: `hbpgsql` for HMG5, optional | library | |
-| 4 | IDE: the .hbp's option and comment lines keep their place | IDE fix | |
-| 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | |
-| 6 | IDE: report preview stops waiting after 60 s | IDE fix | |
-| 7 | IDE: the build's compiler warnings (`_IDE_GRIDTESTOUT`) | IDE | |
+| 4 | IDE: the .hbp's option and comment lines keep their place | IDE fix | done, to be tried |
+| 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | done, to be tried |
+| 6 | IDE: report preview no longer waits for ever | IDE fix | done, to be tried |
+| 7 | IDE: the build's compiler warnings (`_IDE_GRIDTESTOUT`) | IDE | done |
 | 8 | HTTP: a limit for the whole call, and cut-off answers detected | library fix | done, to be tried |
 
 Not planned, by decision (2026/12/22): forms in subfolders of the project folder, and several
@@ -63,10 +63,24 @@ the client DLL stays the user's (no new DLLs shipped with HMG).
 
 ## 4-6. From danielmaximiliano's review
 
-- 4: SaveProject writes the kept option and comment lines after the modules; keep each
-  where it was.
-- 5: the editor refuses UTF-16 BE and BOM-less UTF-16 files ("not a text file").
-- 6: the report preview waits for `RePreviewSemaforo.Txt` with no time limit.
+- 4: SaveProject wrote the option and comment lines after the modules. `IDE_HbpMerge()` now
+  keeps each line where it was: a removed module loses its own line only, a new one goes after
+  the last module, and the main module is always the first .prg. Tests: `tests\unit\buildlog`,
+  `tests\ide` (hbptest). Empty lines are still dropped, as before.
+- 5: the editor refused UTF-16 BE and BOM-less UTF-16 files ("not a text file"). It now opens
+  them and saves them back byte for byte in the same encoding. Without a BOM, two thirds of the
+  characters must be ASCII and none a control character, so binary files are still refused.
+  Tests: `IDE.exe /edtest`.
+- 6: the IDE waited for ever when the preview program could not start or was stopped. The plan
+  said "stop after 60 s", but the IDE waits until the preview is *closed*, so that would have cut
+  off anyone reading a report. The 60 s are now for the preview to open (the IDE then asks
+  whether to keep waiting); once it is open the IDE waits while the preview program runs.
+  Tests: `tests\unit\buildlog`, `tests\ide` (`IDE.exe /previewtest`).
+
+## 7. Compiler warnings
+
+`_IDE_GridTestOut` is declared as a MEMVAR where it is created; the IDE's Harbour code compiles
+without warnings.
 
 ## 8. HTTP: whole-call limit, cut-off answers
 

@@ -199,9 +199,44 @@ else {
       if ($saved -notcontains $want) { $err += "saved .hbp lost '$want'; " }
       if ($build -notcontains $want) { $err += "build lost '$want'; " }
    }
-   if ($saved[0] -ne 'main.prg') { $err += "main module not first ($($saved -join ' | '))" }
+   # each line keeps its place (5.3)
+   if (($saved -join ' | ') -cne 'main.prg | -gc3 | # keep me | util.prg | -lmylib') { $err += "lines moved ($($saved -join ' | '))" }
 }
 if ($err) { $fail++; Write-Output "ide-roundtrip: FAIL hbptest: $err" } else { $pass++ }
+
+# the report preview (5.3): IDE.exe /previewtest <folder>. A preview program that is stopped, and
+# a report that does not compile, both end the IDE's wait; until 5.3 the first waited for ever.
+$sr = (Resolve-Path "$PSScriptRoot\..\..\SAMPLES\PrintSystem").Path
+foreach ($case in 'ended', 'failed') {
+   $dp = Join-Path $out "preview $case"
+   if (Test-Path $dp) { Remove-Item $dp -Recurse -Force }
+   New-Item -ItemType Directory $dp | Out-Null
+   Copy-Item "$sr\test.dbf" $dp
+   [IO.File]::WriteAllText("$dp\_TempTable.Txt", 'test.dbf')
+   if ($case -eq 'ended') { Copy-Item "$sr\test.rmg" "$dp\_TempReport.Rmg" }
+   else { [IO.File]::WriteAllText("$dp\_TempReport.Rmg", "DEFINE REPORT TEMPLATE`r`n   BEGIN NONSENSE (`r`n") }
+   $p = Start-Process $Ide -ArgumentList "/previewtest `"$dp`"" -WorkingDirectory (Split-Path $Ide) -PassThru
+   $err = $null
+   if ($case -eq 'ended') {
+      $q = $null
+      for ($i = 0; $i -lt $TimeoutSec * 5 -and -not $q -and -not $p.HasExited; $i++) {
+         Start-Sleep -Milliseconds 200
+         $q = Get-Process _PreviewReport -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dp) } | Select-Object -First 1
+      }
+      if (-not $q) { $err = 'the preview program did not start' }
+      else {
+         Start-Sleep -Seconds 2
+         if ($p.HasExited) { $err = 'the IDE did not wait for the open preview' }
+         Stop-Process -Id $q.Id -Force
+      }
+   }
+   if (-not $err) {
+      if (-not $p.WaitForExit($TimeoutSec * 1000)) { $err = 'TIMEOUT: the IDE still waits' }
+      elseif ((Get-Content "$dp\preview.txt" -Raw) -ne $case) { $err = "ended as '$(Get-Content "$dp\preview.txt" -Raw)'" }
+   }
+   if (-not $p.HasExited) { $p.Kill() }
+   if ($err) { $fail++; Write-Output "ide-roundtrip: FAIL preview $($case): $err" } else { $pass++ }
+}
 
 # forms with LF-only and CR-only line endings open as the CR+LF ones (5.2): the round trip
 # of the first two corpus forms, rewritten with LF and with CR, gives the same reference bytes

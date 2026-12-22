@@ -19,14 +19,32 @@ FUNCTION Main()
            "util.prg" + Chr( 13 ) + Chr( 10 ) + "-lmylib" + Chr( 13 ) + Chr( 10 ) + "extra.c" + Chr( 13 ) + Chr( 10 ) + ;
            "Main.fmg" + Chr( 13 ) + Chr( 10 ) + Chr( 13 ) + Chr( 10 )
    Check( "lines with CR LF, LF and CR", Len( IDE_HbpLines( cHbp ) ) == 9 .AND. IDE_HbpLines( cHbp )[ 3 ] == "# a comment" )
-   a := IDE_HbpOtherLines( cHbp )
-   Check( "the other lines, in order (" + hb_ValToExp( a ) + ")", ;
-          hb_ValToExp( a ) == hb_ValToExp( { "-gc3", "# a comment", "-lmylib", "extra.c", "Main.fmg" } ) )
+   a := IDE_HbpFileLines( cHbp )
+   Check( "the file's lines, in order (" + hb_ValToExp( a ) + ")", ;
+          hb_ValToExp( a ) == hb_ValToExp( { "main.prg", "-gc3", "# a comment", "util.prg", "-lmylib", "extra.c", "Main.fmg" } ) )
+
+   // --- 5.3: saved with every line in its place -------------------------------------------
+   a := { "# top", "-gc3", "main.prg", "# the reports", "rep.prg", "-lmylib", "util.prg", "extra.c" }
+   Merge( "nothing changed", a, { "main.prg", "rep.prg", "util.prg" }, a )
+   Merge( "the IDE's sorted list does not move lines", a, { "main.prg", "util.prg", "rep.prg" }, a )
+   Merge( "a removed module loses its line only", a, { "main.prg", "util.prg" }, ;
+          { "# top", "-gc3", "main.prg", "# the reports", "-lmylib", "util.prg", "extra.c" } )
+   Merge( "new modules go after the last module", a, { "main.prg", "new1.prg", "new2.prg", "rep.prg", "util.prg" }, ;
+          { "# top", "-gc3", "main.prg", "# the reports", "rep.prg", "-lmylib", "util.prg", "new1.prg", "new2.prg", "extra.c" } )
+   Merge( "another main module comes first", a, { "util.prg", "main.prg", "rep.prg" }, ;
+          { "# top", "-gc3", "util.prg", "main.prg", "# the reports", "rep.prg", "-lmylib", "extra.c" } )
+   Merge( "the main module removed", a, { "rep.prg", "util.prg" }, ;
+          { "# top", "-gc3", "rep.prg", "# the reports", "-lmylib", "util.prg", "extra.c" } )
+   Merge( "a new project", {}, { "main.prg", "a.prg" }, { "main.prg", "a.prg" } )
+   Merge( "only options before", { "-gc3" }, { "main.prg" }, { "main.prg", "-gc3" } )
+   Merge( "upper and lower case are the same module", { "Main.PRG", "-gc3" }, { "main.prg" }, { "main.prg", "-gc3" } )
+
+   // --- 5.3: waiting for the report preview -------------------------------------------------
+   TestPreview()
    Check( "the build keeps options and files, not .fmg", ;
           IDE_HbpBuildText( cHbp ) == "main.prg" + EOL() + "-gc3" + EOL() + "# a comment" + EOL() + "util.prg" + EOL() + ;
                                       "-lmylib" + EOL() + "extra.c" + EOL() )
-   Check( "an old project: only modules", IDE_HbpBuildText( "a.prg" + EOL() + "b.prg" + EOL() ) == "a.prg" + EOL() + "b.prg" + EOL() .AND. ;
-          Empty( IDE_HbpOtherLines( "a.prg" + EOL() + "b.prg" + EOL() ) ) )
+   Check( "an old project: only modules", IDE_HbpBuildText( "a.prg" + EOL() + "b.prg" + EOL() ) == "a.prg" + EOL() + "b.prg" + EOL()  )
 
    // --- any line ending read as CR LF (MlCount / MemoLine split only there) --------------
    Check( "LF, CR and mixed become CR LF", ;
@@ -114,6 +132,53 @@ STATIC FUNCTION LinkLog( cDir, cBuild, cName, cCode, cOption )
    cLog := hb_MemoRead( "error.log" )
    hb_cwd( cOld )
 RETURN cLog
+
+STATIC PROCEDURE Merge( cName, aLines, aMods, aWant )
+   LOCAL aGot := IDE_HbpMerge( aLines, aMods )
+   Check( cName + " (" + hb_ValToExp( aGot ) + ")", hb_ValToExp( aGot ) == hb_ValToExp( aWant ) )
+RETURN
+
+/* a thread plays the preview program: it opens the flag file after nStart s, holds it for nHold s,
+   and deletes it (closed by the user) or not (stopped) */
+STATIC PROCEDURE TestPreview()
+   LOCAL cFlag := hb_DirBase() + "preview_flag.txt", nAsked := 0, pThr, c, nT
+   LOCAL bIdle := {|| hb_idleSleep( 0.01 ) }, bNo := {|| .F. }, bAsk := {|| ++nAsked, .F. }
+
+   hb_MemoWrit( cFlag, "" )
+   pThr := hb_threadStart( @PreviewProg(), cFlag, 0.2, 1.5, .T. )
+   c := IDE_PreviewWait( cFlag, 700, bIdle, bNo, bAsk )
+   hb_threadJoin( pThr )
+   Check( "a preview read for longer than the limit is waited for (" + c + ")", c == "done" .AND. nAsked == 0 )
+
+   hb_MemoWrit( cFlag, "" )
+   pThr := hb_threadStart( @PreviewProg(), cFlag, 0.1, 0.6, .F. )
+   c := IDE_PreviewWait( cFlag, 5000, bIdle, bNo, bAsk )
+   hb_threadJoin( pThr )
+   Check( "a preview that stopped by itself is noticed (" + c + ")", c == "ended" .AND. nAsked == 0 )
+
+   hb_MemoWrit( cFlag, "" )
+   nT := hb_MilliSeconds()
+   c := IDE_PreviewWait( cFlag, 300, bIdle, bNo, {|| ++nAsked < 3 } )
+   nT := hb_MilliSeconds() - nT
+   Check( "not started: asks after each limit, then stops (" + c + ", " + hb_ntos( nAsked ) + " times, " + hb_ntos( nT ) + " ms)", ;
+          c == "timeout" .AND. nAsked == 3 .AND. nT >= 900 .AND. nT < 5000 )
+
+   Check( "a failed build ends the wait", IDE_PreviewWait( cFlag, 5000, bIdle, {|| .T. }, bAsk ) == "failed" )
+   FErase( cFlag )
+   Check( "no flag file: nothing to wait for", IDE_PreviewWait( cFlag, 5000, bIdle, bNo, bAsk ) == "done" )
+RETURN
+
+STATIC PROCEDURE PreviewProg( cFlag, nStart, nHold, lDelete )
+   LOCAL h
+   hb_idleSleep( nStart )
+   h := FOpen( cFlag, 1 + 32 )   // FO_WRITE + FO_DENYWRITE, as the generated program
+   FWrite( h, "started" )
+   hb_idleSleep( nHold )
+   FClose( h )
+   IF lDelete
+      FErase( cFlag )
+   ENDIF
+RETURN
 
 STATIC FUNCTION Has( a, cPart )
 RETURN AScan( a, {| x | cPart $ x } ) > 0

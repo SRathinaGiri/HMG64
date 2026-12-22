@@ -1509,6 +1509,11 @@ PROCEDURE AutoBuild()
       // runs it as F5 does; the IDE stays open (a build's window ends this action), the test closes it
       DEFINE TIMER Tmr_BuildTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_BuildTest.Enabled := .F., ;
          nParameterCount := 1, cParameters := { hb_argv( 2 ) }, OpenProject(), RunApplication() )
+   ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/PREVIEWTEST" .AND. ! Empty( hb_argv( 2 ) )
+      // HMG5 5.3 test mode (tests/ide): IDE.exe /previewtest <folder> previews that folder's _TempReport.Rmg
+      // with the table in its _TempTable.Txt, and writes how the preview ended to preview.txt
+      DEFINE TIMER Tmr_PreviewTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_PreviewTest.Enabled := .F., ;
+         hb_cwd( hb_argv( 2 ) ), HB_MEMOWRIT( "preview.txt", IDE_PreviewRun( 60000 ) ), ExitProcess( 0 ) )
    ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/FORM" .AND. ! Empty( hb_argv( 2 ) )
       // HMG5: IDE.exe /form <file.fmg> opens one form in the designer, without a project
       DEFINE TIMER Tmr_OpenForm OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_OpenForm.Enabled := .F., _Open( hb_argv( 2 ) ) )
@@ -1523,6 +1528,7 @@ PROCEDURE IDE_GridTest( cIn, cOut )
 //--------------------------------------------------------------------------
 // /gridtest: open, check, close; twice. One PASS/FAIL line each time in <out.txt>.
 LOCAL i, oErr
+MEMVAR _IDE_GridTestOut
 PUBLIC _IDE_GridTestOut := ""
    FOR i := 1 TO 2
       DEFINE TIMER Tmr_GridCheck OF Form_Main INTERVAL 200 ACTION IDE_GridTestCheck( i )
@@ -30390,7 +30396,7 @@ Local nTables := 0
 	IDE_AddRecent( FileName )   // HMG5
 
 	Project := IDE_MemoReadCRLF ( FileName )
-	IDE_HbpKeepSet( IDE_HbpOtherLines( Project ) )   // HMG5 5.2: option lines, comments, other files
+	IDE_HbpKeepSet( IDE_HbpFileLines( Project ) )   // HMG5 5.2: option lines, comments, other files
 
 	LineCount := MlCount (Project)
 
@@ -30453,6 +30459,7 @@ PROCEDURE SaveProject
 Local Project
 Local i
 Local Item
+Local aMods := {}
 
       If Empty(ProjectName)
          RETURN
@@ -30469,11 +30476,11 @@ Local Item
 			Item := ALLTRIM(Item)
 		endif
 
-		Project := Project + Item + CRLF
+		AAdd ( aMods , ALLTRIM(Item) )
 
 	Next i
 
-	AEval( IDE_HbpKeepGet(), {| c | Project += c + CRLF } )   // HMG5 5.2
+	AEval( IDE_HbpMerge( IDE_HbpKeepGet(), aMods ), {| c | Project += c + CRLF } )   // HMG5 5.3: each line in its place
 
 	If ! SaveString ( ProjectName , Project )   // HMG5 5.3: one message, not one per file
 		RETURN
@@ -42671,10 +42678,6 @@ Local i
 
 	Use 
 
-	SaveString ( 'RePreviewSemaforo.Txt' , '' )
-
-	GenerateReportApps()
-
 	rep_build_step_3.preview.enabled	:= .f.
 	rep_build_step_3.finish.enabled		:= .f.
 	rep_build_step_3.back.enabled		:= .f.
@@ -42692,17 +42695,9 @@ Local i
 	rep_build_step_3.label_5.value	:= aMsgs [ 253 ]
 
 
-	DELETE FILE ERROR.LOG
-
-	EXECUTE FILE "_CompileReport.Bat" PARAMETERS "_PreviewReport" HIDE
-
-	DO WHILE FILE('RePreviewSemaforo.Txt')
-		DO EVENTS
-		IF FILE ('ERROR.LOG')
-			MSGSTOP ( aMsgs [089] , 'HMG-IDE')
-			EXIT
-		ENDIF
-	ENDDO
+	If IDE_PreviewRun( 60000 ) == 'failed'   // HMG5 5.3
+		MSGSTOP ( aMsgs [089] , 'HMG-IDE')
+	EndIf
 
 	rep_build_step_3.label_3.value		:= ''
 	rep_build_step_3.label_4.value		:= ''
@@ -42731,6 +42726,26 @@ Local i
 
 RETURN
 
+// HMG5 5.3: builds and starts the preview of _TempReport.Rmg and waits until it is closed. Until
+// 5.3 the IDE waited for ever when the preview program could not start or was stopped.
+FUNCTION IDE_PreviewRun( nLimit )
+Local cEnd
+
+	SaveString ( 'RePreviewSemaforo.Txt' , '' )
+
+	GenerateReportApps()
+
+	DELETE FILE ERROR.LOG
+
+	EXECUTE FILE "_CompileReport.Bat" PARAMETERS "_PreviewReport" HIDE
+
+	cEnd := IDE_PreviewWait( 'RePreviewSemaforo.Txt' , nLimit , {|| DoEvents() , hb_idleSleep( 0.01 ) } , {|| FILE ('ERROR.LOG') } , ;
+		{|| MsgYesNo( 'The report preview has not opened after ' + hb_ntos( Int( nLimit / 1000 ) ) + ' seconds.' + CRLF + CRLF + 'Keep waiting?' , 'HMG-IDE' ) } )
+
+	DELETE FILE RePreviewSemaforo.Txt
+
+RETURN cEnd
+
 PROCEDURE GenerateReportApps
 Local CR 
 Local c 
@@ -42742,7 +42757,17 @@ Local c
 	c+='#include "hmg.ch"' + CR
 
 
+	c+='STATIC s_hFlag := -1' + CR
 	c+='FUNCTION Main ' + CR
+	c+='LOCAL n' + CR
+	// HMG5 5.3: held open while this program runs, see IDE_PreviewWait()
+	c+='FOR n := 1 TO 40' + CR
+	c+='   IF ( s_hFlag := FOpen( "RePreviewSemaforo.Txt", 1 + 32 ) ) != -1' + CR   // FO_WRITE + FO_DENYWRITE
+	c+='      FWrite( s_hFlag, "started" )' + CR
+	c+='      EXIT' + CR
+	c+='   ENDIF' + CR
+	c+='   hb_idleSleep( 0.05 )' + CR
+	c+='NEXT' + CR
 	c+='DEFINE WINDOW Win_1 ROW 0 COL 0 WIDTH 400 HEIGHT 400 TITLE "Report Preview" MAIN  ON INIT TEST()' + CR
 	c+='END WINDOW' + CR
 	c+='Win_1.Minimize' + CR
@@ -42759,6 +42784,7 @@ Local c
 
 
 	c+='     EXECUTE REPORT _TempReport PREVIEW ' + CR
+	c+='     FClose( s_hFlag )' + CR
 	c+='     DELETE FILE RePreviewSemaforo.Txt' + CR
 	c+='     Exit Program' + CR
 	c+='     QUIT' + CR
@@ -42768,6 +42794,7 @@ Local c
 
 	c+='     MSGSTOP( oError:Description + " " + oError:Operation  , "Report Error:" )' + CR
 
+	c+='     FClose( s_hFlag )' + CR
 	c+='     DELETE FILE RePreviewSemaforo.Txt' + CR
 	c+='     Exit Program' + CR
 
