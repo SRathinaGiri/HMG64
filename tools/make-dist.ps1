@@ -105,7 +105,7 @@ Copy-Item (Join-Path $GccSrc 'version_info.txt') $g -ErrorAction SilentlyContinu
 
 # ---- 3. Harbour ---------------------------------------------------------------------------
 Step "Copying Harbour from $HbSrc"
-Copy-Tree $HbSrc (Join-Path $Dest 'harbour64') @('/XF', 'ChangeLog.txt')
+Copy-Tree $HbSrc (Join-Path $Dest 'harbour64') @('/XF', 'ChangeLog.txt', 'libhbpgsql.a', 'liblibpq.a', '/XD', 'hbpgsql')   # PostgreSQL is not shipped (SOURCE\HMGSQL\build-pgsql.ps1)
 
 $mb = [math]::Round(((Get-ChildItem -Recurse -File $Dest | Measure-Object Length -Sum).Sum / 1MB), 0)
 Write-Host "HMG5 folder: $Dest ($mb MB)"

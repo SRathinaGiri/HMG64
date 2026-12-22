@@ -46,7 +46,9 @@
 FUNCTION connect2db(cHost,cUser,cPass,cDb,nPort)
 local dbo1 := nil
 default nPort := 5432
-dbo1 := PQConnect(cDb, cHost, cUser, cPass, nPort)
+// HMG5 5.3: PQConnect(), PQclear() and PQClose() are gone from Harbour's hbpgsql; it frees results
+// and closes the connection itself when no variable holds them any more
+dbo1 := PQsetdbLogin(cHost, hb_ntos(nPort), nil, nil, cDb, cUser, cPass)
 IF PQStatus(dbo1) != CONNECTION_OK 
    msginfo("Database could not be connected!")
    RETURN nil
@@ -103,7 +105,7 @@ else
          aadd(tablearr,rowarr)
       next i                        
    endif
-   PQclear(oRes)
+   oRes := nil
 endif
 return aclone(tablearr)
 
@@ -121,16 +123,17 @@ if oRes == nil
 else
    if PQResultStatus(oRes) != PGRES_COMMAND_OK
       msgstop("Query Execution Error!")
-      PQclear(oRes)
+      oRes := nil
       return .f.
    endif    
-   PQclear(oRes)
+   oRes := nil
 endif
 return .t.
 
+// use it as  dbo := closedb(dbo) : the connection closes when no variable holds it
 function closedb(dbo)
-   PQClose(dbo)
-return nil
+   dbo := nil
+return dbo
 
 
 function C2SQL(Value)

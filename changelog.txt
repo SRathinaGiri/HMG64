@@ -21,6 +21,10 @@
    - IDE: the report preview no longer waits for ever when the preview program cannot start or is
      stopped: after 60 seconds without a preview the IDE asks whether to keep waiting. An open
      preview may be read for any time. Suggested by danielmaximiliano. tests\unit\buildlog, tests\ide
+   - PostgreSQL (optional): SOURCE\HMGSQL\build-pgsql.ps1 builds Harbour's hbpgsql for your own
+     64-bit PostgreSQL client; HMG5 ships no PostgreSQL files. New sample SAMPLES\HFCL\SQL\POSTGRESQL_1.
+     HMG's bridge hmgpgsql works with it again (it called functions Harbour no longer has); close
+     with dbo := closedb( dbo ). Requested by dragancesu. tests\pgsql (18 checks, PostgreSQL 17.7)
 
 -HMG 5.2.2 2026/11/22
    - The installed folder no longer holds the test suite (tests\) or the developers' notes

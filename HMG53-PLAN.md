@@ -14,7 +14,7 @@ UNICODE and ANSI library modes both build, no new DLLs to ship.
 |---|------|------|--------|
 | 1 | IDE: say so when a file cannot be saved | IDE fix | done, to be tried |
 | 2 | IDE: projects in folders whose names have spaces | IDE | done, to be tried |
-| 3 | PostgreSQL: `hbpgsql` for HMG5, optional | library | |
+| 3 | PostgreSQL: `hbpgsql` for HMG5, optional | library | done, to be tried |
 | 4 | IDE: the .hbp's option and comment lines keep their place | IDE fix | done, to be tried |
 | 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | done, to be tried |
 | 6 | IDE: report preview no longer waits for ever | IDE fix | done, to be tried |
@@ -57,9 +57,18 @@ without spaces (no change to how hbmk2 reads the .hbp).
 
 ## 3. PostgreSQL
 
-`SAMPLES\HFCL\SQL\POSTGRESQL_1` needs `hbpgsql`, which HMG5 does not ship. A script that
-builds it against the user's own libpq (PostgreSQL 16-18 client), and a tested sample;
-the client DLL stays the user's (no new DLLs shipped with HMG).
+`SAMPLES\HFCL\SQL\POSTGRESQL_1` needs `hbpgsql`, which HMG5 does not ship. The client DLL stays
+the user's (no new DLLs shipped with HMG).
+
+- `SOURCE\HMGSQL\build-pgsql.ps1` builds it against the user's own 64-bit libpq and puts it into
+  `harbour64\`. The source comes from Harbour at the pinned commit, each file checked by SHA-256
+  (`-HarbourSource` takes a local copy instead). Tested with PostgreSQL 17.7 only.
+- HMG's bridge `hmgpgsql` called `PQConnect`, `PQclear` and `PQClose`, which Harbour no longer
+  has, so no program could link it. Corrected; `dbo := closedb( dbo )` closes the connection.
+- The sample is new: its RDD (`pgrdd`) is gone from Harbour.
+- Not included: `sddpg`, the driver for Harbour's SQL RDD.
+- Tests: `tests\pgsql\run.ps1 -PgDir <folder>` (18 checks, on a temporary server). Not part of
+  `hmgbuild all`, since it needs PostgreSQL.
 
 ## 4-6. From danielmaximiliano's review
 
