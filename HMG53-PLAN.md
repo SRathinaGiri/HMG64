@@ -1,5 +1,7 @@
 # HMG 5.3 plan
 
+Released as HMG 5.3 on 2026/12/22: all eight items done.
+
 Started 2026/12/22 on `phase4`, after the HMG5 forum thread (viewtopic.php?t=7798) and a
 review of danielmaximiliano's IDE changes (github.com/danielmaximiliano/HMG5, 5.2.3/5.2.4).
 
@@ -12,14 +14,14 @@ UNICODE and ANSI library modes both build, no new DLLs to ship.
 
 | # | Item | Kind | Status |
 |---|------|------|--------|
-| 1 | IDE: say so when a file cannot be saved | IDE fix | done, to be tried |
-| 2 | IDE: projects in folders whose names have spaces | IDE | done, to be tried |
-| 3 | PostgreSQL: `hbpgsql` for HMG5, optional | library | done, to be tried |
-| 4 | IDE: the .hbp's option and comment lines keep their place | IDE fix | done, to be tried |
-| 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | done, to be tried |
-| 6 | IDE: report preview no longer waits for ever | IDE fix | done, to be tried |
+| 1 | IDE: say so when a file cannot be saved | IDE fix | done |
+| 2 | IDE: projects in folders whose names have spaces | IDE | done |
+| 3 | PostgreSQL: `hbpgsql` for HMG5, optional | library | done |
+| 4 | IDE: the .hbp's option and comment lines keep their place | IDE fix | done |
+| 5 | Editor: UTF-16 big-endian and BOM-less UTF-16 files | IDE fix | done |
+| 6 | IDE: report preview no longer waits for ever | IDE fix | done |
 | 7 | IDE: the build's compiler warnings (`_IDE_GRIDTESTOUT`) | IDE | done |
-| 8 | HTTP: a limit for the whole call, and cut-off answers detected | library fix | done, to be tried |
+| 8 | HTTP: a limit for the whole call, and cut-off answers detected | library fix | done |
 
 Not planned, by decision (2026/12/22): forms in subfolders of the project folder, and several
 projects in one folder. HMG keeps one project in one folder, so every form in the folder

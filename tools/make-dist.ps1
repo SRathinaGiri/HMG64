@@ -122,7 +122,7 @@ if (-not $NoVerify) {
 # ---- 5. Not for users: the test suite and the developers' notes (5.2.1) ------------------
 # They stay in git; the folder needs tests\ only for the check above.
 Step 'Removing the test suite and the developer notes'
-foreach ($p in 'tests', 'README.md', 'ADOPTION.md', 'HMG52-PLAN.md', 'HMGWEB-DESIGN.md',
+foreach ($p in 'tests', 'README.md', 'ADOPTION.md', 'HMG52-PLAN.md', 'HMG53-PLAN.md', 'HMGWEB-DESIGN.md',
                'PHASE3-DESIGN.md', 'PHASE4-DESIGN.md', 'TOOLCHAIN.md') {
    $x = Join-Path $Dest $p
    if (Test-Path $x) { Remove-Item -Recurse -Force $x }

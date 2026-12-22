@@ -14,7 +14,7 @@
 #ifndef Src
   #define Src "..\..\HMG5"
 #endif
-#define AppVer "5.2.2"
+#define AppVer "5.3"
 
 #ifdef Ansi
   #define Edition " ANSI"
