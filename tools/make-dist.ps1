@@ -80,8 +80,9 @@ function Remove-TestOutput ($root) {
 Step "Copying HMG to $Dest"
 Copy-Tree $HmgDir $Dest @(
    '/XD', '.git', 'mingw64', 'harbour64', 'tools', 'dist', '.hbmk', 'hmg-workspace',   # hmg-workspace: skill test runs
-   '/XF', '.gitattributes', '.gitignore', 'AUDIT.md', 'unins000.dat', 'unins000.exe', 'hmg.ini', 'hmgedit.ini', 'build.log', 'error.log', '*.o',
-          'hbmk.log', 'windres.log', '_temp.rc', '_hmg_resconfig.h', 'ErrorLog.htm')   # build by-products (samples built here)
+   '/XF', '.git', '.gitattributes', '.gitignore', 'AUDIT.md', 'unins000.dat', 'unins000.exe', 'hmg.ini', 'hmgedit.ini', 'ide.ini', 'recent.ini', 'build.log', 'error.log', '*.o',
+          'hbmk.log', 'windres.log', '_temp.rc', '_hmg_resconfig.h', 'ErrorLog.htm',   # build by-products (samples built here)
+          (Join-Path $HmgDir 'SOURCE\IDE_SourceCode\IDE.exe'), (Join-Path $HmgDir 'SOURCE\IDE_SourceCode\HMGEdit.exe'))   # they ship in IDE\
 Copy-Item (Join-Path $HmgDir 'dist\HMG5-README.txt') (Join-Path $Dest 'README-HMG5.txt')
 
 # ---- 2. GCC, trimmed ----------------------------------------------------------------------
@@ -105,7 +106,7 @@ Copy-Item (Join-Path $GccSrc 'version_info.txt') $g -ErrorAction SilentlyContinu
 
 # ---- 3. Harbour ---------------------------------------------------------------------------
 Step "Copying Harbour from $HbSrc"
-Copy-Tree $HbSrc (Join-Path $Dest 'harbour64') @('/XF', 'ChangeLog.txt')
+Copy-Tree $HbSrc (Join-Path $Dest 'harbour64') @('/XF', 'ChangeLog.txt', 'libhbpgsql.a', 'liblibpq.a', '/XD', 'hbpgsql')   # PostgreSQL is not shipped (SOURCE\HMGSQL\build-pgsql.ps1)
 
 $mb = [math]::Round(((Get-ChildItem -Recurse -File $Dest | Measure-Object Length -Sum).Sum / 1MB), 0)
 Write-Host "HMG5 folder: $Dest ($mb MB)"
@@ -122,7 +123,7 @@ if (-not $NoVerify) {
 # ---- 5. Not for users: the test suite and the developers' notes (5.2.1) ------------------
 # They stay in git; the folder needs tests\ only for the check above.
 Step 'Removing the test suite and the developer notes'
-foreach ($p in 'tests', 'README.md', 'ADOPTION.md', 'HMG52-PLAN.md', 'HMGWEB-DESIGN.md',
+foreach ($p in 'tests', 'README.md', 'ADOPTION.md', 'HMG52-PLAN.md', 'HMG53-PLAN.md', 'HMGWEB-DESIGN.md',
                'PHASE3-DESIGN.md', 'PHASE4-DESIGN.md', 'TOOLCHAIN.md') {
    $x = Join-Path $Dest $p
    if (Test-Path $x) { Remove-Item -Recurse -Force $x }

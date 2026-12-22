@@ -1,0 +1,4 @@
+-mt
+pgsql.prg
+hbpgsql.hbc
+-lhmgpgsql-64

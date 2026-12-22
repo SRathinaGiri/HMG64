@@ -2,7 +2,8 @@
  * Unit test for HMG_HttpGet / HMG_HttpPost / HMG_HttpRequest (HMG5 5.2, c_http.c, WinHTTP).
  * No internet: the test starts its own small HTTP server on 127.0.0.1 (a C thread below)
  * and checks methods, headers, bodies, status codes, a redirect, a UTF-16 answer, a
- * timeout (approximate: WinHTTP retries once) and the error texts. HMG_TEST_INTERNET=1 also fetches https://example.com.
+ * timeout and the error texts; since 5.3 also servers that send a byte at a time, stall, or
+ * close before the whole body was sent. HMG_TEST_INTERNET=1 also fetches https://example.com.
  */
 #include "hmg.ch"
 
@@ -72,12 +73,38 @@ FUNCTION Main()
    a := HMG_HttpGet( "" )
    Check( "empty URL", a[ 1 ] == 0 .AND. ! Empty( a[ 3 ] ) )
 
-   // a timeout, last (the test server answers one request at a time): WinHTTP tries a timed-out
-   // request once more, so a 2 s limit ends after about 4 s, still well before the server's 10 s
-   cRaw := hb_MilliSeconds()
-   a := HMG_HttpGet( cBase + "/slow10", , 2000 )
-   cRaw := hb_MilliSeconds() - cRaw
-   Check( "timeout: status 0 and WinHTTP 12002 (" + hb_ntos( cRaw ) + " ms)", a[ 1 ] == 0 .AND. "WinHTTP 12002" $ a[ 3 ] .AND. cRaw < 8000 )
+   // a complete answer: a[ 5 ] is .T., with or without a Content-Length, and when there is no body
+   a := HMG_HttpGet( cBase + "/hello" )
+   Check( "complete answer: a[5] .T.", Complete( a ) )
+   a := HMG_HttpGet( cBase + "/nolength" )
+   Check( "no Content-Length, the close ends the body", a[ 2 ] == "to the end" .AND. a[ 3 ] == "" .AND. Complete( a ) )
+   a := HMG_HttpRequest( "HEAD", cBase + "/head" )
+   Check( "HEAD: Content-Length without a body is complete (" + a[ 3 ] + ")", a[ 1 ] == 200 .AND. a[ 3 ] == "" .AND. Complete( a ) )
+   a := HMG_HttpGet( cBase + "/status/304" )
+   Check( "304: Content-Length without a body is complete (" + a[ 3 ] + ")", a[ 1 ] == 304 .AND. a[ 3 ] == "" .AND. Complete( a ) )
+   a := HMG_HttpGet( cBase + "/gzip" )   // 22 bytes sent, 2 after gzip: not a short answer
+   Check( "gzip answer shorter than its Content-Length (" + a[ 3 ] + ")", a[ 2 ] == "hi" .AND. a[ 3 ] == "" .AND. Complete( a ) )
+   a := HMG_HttpGet( "http://127.0.0.1:1/" )
+   Check( "no answer: a[5] .F.", Len( a ) == 5 .AND. ! a[ 5 ] )
+   a := HMG_HttpGet( "" )
+   Check( "no URL: a[5] .F.", Len( a ) == 5 .AND. ! a[ 5 ] )
+
+   // a body cut short: the bytes that came, an error and a[ 5 ] .F.
+   a := HMG_HttpGet( cBase + "/short" )
+   Check( "7 of 100 bytes, then closed (" + a[ 3 ] + ")", a[ 1 ] == 200 .AND. a[ 2 ] == "partial" .AND. "7 of 100" $ a[ 3 ] .AND. Cut( a ) )
+   a := HMG_HttpGet( cBase + "/shortempty" )
+   Check( "0 of 100 bytes, then closed (" + a[ 3 ] + ")", a[ 1 ] == 200 .AND. a[ 2 ] == "" .AND. ! Empty( a[ 3 ] ) .AND. Cut( a ) )
+   a := HMG_HttpGet( cBase + "/shortchunk" )
+   Check( "chunked, closed before the last chunk (" + a[ 3 ] + ")", a[ 2 ] == "partial" .AND. ! Empty( a[ 3 ] ) .AND. Cut( a ) )
+
+   // nTimeoutMs is the limit of the whole call, whatever the server does meanwhile
+   Timed( cBase + "/slow10", 1500, 0, "no answer" )
+   Timed( cBase + "/drip", 1000, 200, "a byte every 250 ms" )
+   Timed( cBase + "/stall", 1000, 200, "part of the body, then nothing" )
+   Timed( cBase + "/hop", 1500, 0, "redirects of 400 ms each" )
+   // without nTimeoutMs a long answer that keeps coming is not cut
+   a := HMG_HttpGet( cBase + "/drip" )
+   Check( "a slow answer, no limit given: complete", a[ 2 ] == Replicate( "x", 16 ) .AND. a[ 3 ] == "" .AND. Complete( a ) )
    IF GetEnv( "HMG_TEST_INTERNET" ) == "1"
       a := HMG_HttpGet( "https://example.com/" )
       Check( "internet: https://example.com", a[ 1 ] == 200 .AND. "Example Domain" $ a[ 2 ] )
@@ -87,6 +114,20 @@ FUNCTION Main()
    OutStd( "http: PASS=" + hb_ntos( s_nPass ) + " FAIL=" + hb_ntos( s_nFail ) + hb_eol() )
    ExitProcess( iif( s_nFail == 0, 0, 1 ) )
 RETURN NIL
+
+/* a[ 5 ] (5.3): .T. when the whole answer came */
+STATIC FUNCTION Complete( a )
+RETURN Len( a ) == 5 .AND. a[ 5 ]
+
+STATIC FUNCTION Cut( a )
+RETURN Len( a ) == 5 .AND. ! a[ 5 ]
+
+STATIC PROCEDURE Timed( cUrl, nLimit, nStatus, cWhat )
+   LOCAL n := hb_MilliSeconds(), a := HMG_HttpGet( cUrl, , nLimit )
+   n := hb_MilliSeconds() - n
+   Check( "limit " + hb_ntos( nLimit ) + " ms, " + cWhat + ": status " + hb_ntos( a[ 1 ] ) + ", " + hb_ntos( n ) + " ms, " + a[ 3 ], ;
+          a[ 1 ] == nStatus .AND. "WinHTTP 12002" $ a[ 3 ] .AND. Cut( a ) .AND. n >= nLimit - 50 .AND. n < nLimit + 700 )
+RETURN
 
 STATIC FUNCTION EndsWith( c, cEnd )
 RETURN Len( c ) >= Len( cEnd ) .AND. Right( c, Len( cEnd ) ) == cEnd
@@ -105,6 +146,7 @@ RETURN
 #include <windows.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "hbapi.h"
 
 static SOCKET s_listen = INVALID_SOCKET;
@@ -120,16 +162,21 @@ static void srv_send( SOCKET c, const char * szStatus, const char * szType, cons
       send( c, pBody, nBody, 0 );
 }
 
+static void srv_raw( SOCKET c, const char * sz )
+{
+   send( c, sz, ( int ) strlen( sz ), 0 );
+}
+
 static void srv_handle( SOCKET c )
 {
-   static char buf[ 65536 ];
+   char * buf = ( char * ) malloc( 65536 );   /* one thread a connection */
    int    n = 0, r, nHead = -1, nLen = 0;
    char   szMethod[ 16 ] = "", szPath[ 512 ] = "";
    char * p;
 
-   while( n < ( int ) sizeof( buf ) - 1 )   /* the head, then Content-Length bytes */
+   while( n < 65535 )   /* the head, then Content-Length bytes */
    {
-      r = recv( c, buf + n, ( int ) sizeof( buf ) - 1 - n, 0 );
+      r = recv( c, buf + n, 65535 - n, 0 );
       if( r <= 0 )
          break;
       n += r;
@@ -146,7 +193,10 @@ static void srv_handle( SOCKET c )
          break;
    }
    if( nHead < 0 )
+   {
+      free( buf );
       return;
+   }
    sscanf( buf, "%15s %511s", szMethod, szPath );
 
    if( strcmp( szPath, "/hello" ) == 0 )
@@ -171,8 +221,53 @@ static void srv_handle( SOCKET c )
       Sleep( 10000 );
       srv_send( c, "200 OK", "text/plain", "late", 4, NULL );
    }
+   else if( strcmp( szPath, "/hop" ) == 0 )
+   {
+      Sleep( 400 );
+      srv_send( c, "302 Found", "text/plain", "", 0, "Location: /hop\r\n" );
+   }
+   else if( strcmp( szPath, "/gzip" ) == 0 )
+   {
+      static const unsigned char s[] = { 0x1F,0x8B,0x08,0x00,0x00,0x00,0x00,0x00,0x02,0xFF,0xCB,0xC8,0x04,0x00,0xAC,0x2A,0x93,0xD8,0x02,0x00,0x00,0x00 };
+      srv_send( c, "200 OK", "text/plain", ( const char * ) s, ( int ) sizeof( s ), "Content-Encoding: gzip\r\n" );
+   }
+   else if( strcmp( szPath, "/nolength" ) == 0 )
+      srv_raw( c, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nto the end" );
+   else if( strcmp( szPath, "/head" ) == 0 || strcmp( szPath, "/shortempty" ) == 0 )
+      srv_raw( c, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n" );
+   else if( strcmp( szPath, "/status/304" ) == 0 )
+      srv_raw( c, "HTTP/1.1 304 Not Modified\r\nContent-Length: 100\r\nConnection: close\r\n\r\n" );
+   else if( strcmp( szPath, "/short" ) == 0 )
+      srv_raw( c, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\npartial" );
+   else if( strcmp( szPath, "/shortchunk" ) == 0 )
+      srv_raw( c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n7\r\npartial\r\n" );
+   else if( strcmp( szPath, "/stall" ) == 0 )
+   {
+      srv_raw( c, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\npartial" );
+      Sleep( 6000 );
+   }
+   else if( strcmp( szPath, "/drip" ) == 0 )
+   {
+      int i;
+      srv_raw( c, "HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n\r\n" );
+      for( i = 0; i < 16; i++ )
+      {
+         srv_raw( c, "x" );
+         Sleep( 250 );
+      }
+   }
    else
       srv_send( c, "404 Not Found", "text/plain", "", 0, NULL );
+   free( buf );
+}
+
+static DWORD WINAPI srv_connection( LPVOID p )
+{
+   SOCKET c = ( SOCKET ) p;
+   srv_handle( c );
+   shutdown( c, SD_SEND );
+   closesocket( c );
+   return 0;
 }
 
 static DWORD WINAPI srv_thread( LPVOID p )
@@ -183,9 +278,7 @@ static DWORD WINAPI srv_thread( LPVOID p )
       SOCKET c = accept( s_listen, NULL, NULL );
       if( c == INVALID_SOCKET )
          break;
-      srv_handle( c );
-      shutdown( c, SD_SEND );
-      closesocket( c );
+      CloseHandle( CreateThread( NULL, 0, srv_connection, ( LPVOID ) c, 0, NULL ) );
    }
    return 0;
 }

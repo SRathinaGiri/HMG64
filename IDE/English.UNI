@@ -219,7 +219,7 @@
 219 Status: Finished With Errors
 220 English
 221 Spanish
-222 Invalid Project Name/Path (Spaces And Special Chatacters Not Allowed)
+222 Invalid Project Name (Spaces And Special Characters Not Allowed In The File Name)
 223 Tab pages to delete must be empty
 224 Default (Nil)
 225 Custom

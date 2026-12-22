@@ -6,10 +6,13 @@
  * The IDE lists only the .prg modules of a project. Until 5.2 it wrote the .hbp back from
  * that list (SaveProject) and again with only the .prg lines before each build, so option
  * lines such as -gc3, -l<lib>, -i<path>, comments and other files were lost. Now:
- *   IDE_HbpOtherLines( cText )   the lines that are not .prg modules, as read (kept by
- *                                OpenProject, written back after the modules by SaveProject)
+ *   IDE_HbpFileLines( cText )    the lines as read, without the empty ones (kept by OpenProject)
+ *   IDE_HbpMerge( aLines, aMods )  those lines with the project's modules of now: SaveProject
+ *                                writes this, so each option and comment keeps its place (5.3)
  *   IDE_HbpBuildText( cText )    what the build gets: every line but the IDE's own .fmg / .rpt
  *   IDE_HbpLines( cText )        the lines, whatever the line ending (CR LF, LF or CR)
+ *
+ * IDE_PreviewWait( ... )         waits for the report preview program (5.3)
  *
  * IDE_BuildLogItems( cLog [, cDir] ) -> the Error List lines for a failed build:
  *   Harbour: <file>(<line>) ...           compiler errors, as before
@@ -24,11 +27,13 @@
  * Until 5.2 a failed link showed nothing for a missing library and mangled the others.
  */
 
+#include "fileio.ch"
+
 #define CRLF  Chr( 13 ) + Chr( 10 )
 
 STATIC s_aKeep := {}
 
-/* the open project's other lines (OpenProject sets them, SaveProject writes them) */
+/* the open project's lines (OpenProject sets them, SaveProject writes them) */
 PROCEDURE IDE_HbpKeepSet( aLines )
    s_aKeep := iif( HB_ISARRAY( aLines ), aLines, {} )
 RETURN
@@ -57,12 +62,42 @@ RETURN aOut
 STATIC FUNCTION IsExt( cLine, cExt )
 RETURN Lower( Right( cLine, Len( cExt ) ) ) == cExt
 
-FUNCTION IDE_HbpOtherLines( cText )
+FUNCTION IDE_HbpFileLines( cText )
    LOCAL aOut := {}, cLine
    FOR EACH cLine IN IDE_HbpLines( cText )
-      IF ! Empty( cLine ) .AND. ! IsExt( cLine, ".prg" )
+      IF ! Empty( cLine )
          AAdd( aOut, cLine )
       ENDIF
+   NEXT
+RETURN aOut
+
+/* 5.3: aLines (the .hbp as opened) with the modules aMods (aMods[ 1 ] is the main one): a module
+   still in the project keeps its line, a removed one loses it, a new one goes after the last
+   module. The main module is always the first .prg: hbmk2 starts the program there. Until 5.3
+   the options and comments were all moved after the modules. */
+FUNCTION IDE_HbpMerge( aLines, aMods )
+   LOCAL aOut := {}, aLeft := AClone( aMods ), cLine, nAfter := 0, n
+   FOR EACH cLine IN aLines
+      IF ! IsExt( cLine, ".prg" )
+         AAdd( aOut, cLine )
+         LOOP
+      ENDIF
+      IF nAfter == 0 .AND. ! Empty( aLeft )
+         AAdd( aOut, aLeft[ 1 ] )
+         hb_ADel( aLeft, 1, .T. )
+         nAfter := Len( aOut )
+         IF Lower( aOut[ nAfter ] ) == Lower( cLine )
+            LOOP
+         ENDIF
+      ENDIF
+      IF ( n := AScan( aLeft, {| c | Lower( c ) == Lower( cLine ) } ) ) > 0
+         AAdd( aOut, aLeft[ n ] )
+         hb_ADel( aLeft, n, .T. )
+         nAfter := Len( aOut )
+      ENDIF
+   NEXT
+   FOR EACH cLine IN aLeft
+      hb_AIns( aOut, ++nAfter, cLine, .T. )
    NEXT
 RETURN aOut
 
@@ -74,6 +109,38 @@ FUNCTION IDE_HbpBuildText( cText )
       ENDIF
    NEXT
 RETURN cOut
+
+/* 5.3: waits for the report preview: the program IDE_PreviewWait's caller builds and starts
+   deletes cFlag when the user closes the preview. While it runs it holds cFlag open (deny write)
+   with the text "started" in it, so a program that ended without deleting cFlag is noticed.
+   The nLimit ms are for the build and the start only: a report may be read for any time.
+     bEvents   run each time round            bFailed   .T. when the build failed
+     bAsk      after nLimit ms not started: .T. = wait nLimit ms more
+   -> "done" closed by the user, "failed", "ended" stopped by itself, "timeout" */
+FUNCTION IDE_PreviewWait( cFlag, nLimit, bEvents, bFailed, bAsk )
+   LOCAL nStart := hb_MilliSeconds(), nNext := 0, lStarted := .F., h
+   DO WHILE hb_FileExists( cFlag )
+      Eval( bEvents )
+      IF Eval( bFailed )
+         RETURN "failed"
+      ENDIF
+      IF hb_MilliSeconds() >= nNext
+         nNext := hb_MilliSeconds() + 250
+         IF ! lStarted
+            lStarted := hb_LeftEq( hb_MemoRead( cFlag ), "started" )
+         ELSEIF ( h := FOpen( cFlag, FO_WRITE + FO_SHARED ) ) != F_ERROR
+            FClose( h )
+            RETURN "ended"
+         ENDIF
+      ENDIF
+      IF ! lStarted .AND. hb_MilliSeconds() - nStart > nLimit
+         IF ! Eval( bAsk )
+            RETURN "timeout"
+         ENDIF
+         nStart := hb_MilliSeconds()
+      ENDIF
+   ENDDO
+RETURN "done"
 
 /* ------------------------------------------------------------------------------------------ */
 

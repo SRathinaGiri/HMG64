@@ -35,6 +35,7 @@ MEMVAR ProgramEditor
 #define ENC_UTF8  1
 #define ENC_ANSI  2
 #define ENC_UTF16 3
+#define ENC_UTF16BE 4
 
 #define K_CTRL    0x10000
 #define K_SHIFT   0x20000
@@ -72,7 +73,7 @@ PROCEDURE IDE_EditFile( cFile, nLine )
    ELSEIF HB_ISNUMERIC( nLine ) .AND. nLine > 0
       IDE_OpenAtLine( cFile, nLine, .T. )
    ELSE
-      EXECUTE FILE ProgramEditor PARAMETERS cFile
+      EXECUTE FILE ProgramEditor PARAMETERS '"' + cFile + '"'
    ENDIF
 RETURN
 
@@ -229,10 +230,6 @@ STATIC FUNCTION IDE_EdLoad( cFile )
          RETURN 0
       ENDIF
       cBytes := hb_MemoRead( cFile )
-      IF Chr( 0 ) $ cBytes .AND. ! hb_LeftEq( cBytes, Chr( 255 ) + Chr( 254 ) )
-         MsgStop( cFile + CRLF + "is not a text file.", "HMG Code Editor" )
-         RETURN 0
-      ENDIF
       hb_FGetDateTime( cFile, @tTime )
    ENDIF
    hView := IDEED_ADDDOC( s_hHost, hb_FNameNameExt( cFile ) )
@@ -289,7 +286,7 @@ STATIC PROCEDURE IDE_EdStatus()
    IDE_Ed.StatusBar.Item( 1 ) := s_aDocs[ n ][ D_FILE ]
    IDE_Ed.StatusBar.Item( 2 ) := "Ln " + hb_ntos( a[ 1 ] ) + ", Col " + hb_ntos( a[ 2 ] ) + ;
                                  iif( a[ 4 ] != 0, "  (" + hb_ntos( Abs( a[ 4 ] ) ) + " sel)", "" )
-   IDE_Ed.StatusBar.Item( 3 ) := { "UTF-8", "ANSI", "UTF-16 LE" }[ s_aDocs[ n ][ D_ENC ] ] + ;
+   IDE_Ed.StatusBar.Item( 3 ) := { "UTF-8", "ANSI", "UTF-16 LE", "UTF-16 BE" }[ s_aDocs[ n ][ D_ENC ] ] + ;
                                  iif( s_aDocs[ n ][ D_BOM ] .AND. s_aDocs[ n ][ D_ENC ] == ENC_UTF8, " BOM", "" )
    IDE_Ed.StatusBar.Item( 4 ) := iif( s_aDocs[ n ][ D_CRLF ], "CRLF", "LF" )
 RETURN
@@ -735,6 +732,14 @@ RETURN
 
 /* ------------------------------------------------------------------ self-test */
 
+/* ASCII text as UTF-16, for the self-test */
+STATIC FUNCTION EdUtf16( cText, lBE )
+   LOCAL cOut := "", c
+   FOR EACH c IN cText
+      cOut += iif( lBE, Chr( 0 ) + c, c + Chr( 0 ) )
+   NEXT
+RETURN cOut
+
 /* IDE.exe /edtest <out.txt> (tests/ide/run.ps1): the editor's file round trips, colours,
    undo, indent and search, written as "PASS name" / "FAIL name: why" lines */
 PROCEDURE IDE_EdSelfTest( cOut )
@@ -744,6 +749,9 @@ PROCEDURE IDE_EdSelfTest( cOut )
       { "utf8bom.prg", Chr( 239 ) + Chr( 187 ) + Chr( 191 ) + "a" + Chr( 10 ) + "b", ENC_UTF8, .T., .F. }, ;
       { "ansi.prg",   "x := '" + Chr( 233 ) + "'" + Chr( 13 ) + Chr( 10 ), ENC_ANSI, .F., .T. }, ;
       { "utf16.prg",  Chr( 255 ) + Chr( 254 ) + "a" + Chr( 0 ) + Chr( 13 ) + Chr( 0 ) + Chr( 10 ) + Chr( 0 ) + "b" + Chr( 0 ), ENC_UTF16, .T., .T. }, ;
+      { "utf16be.prg", Chr( 254 ) + Chr( 255 ) + EdUtf16( "a" + CRLF + "b", .T. ) + Chr( 32 ) + Chr( 172 ), ENC_UTF16BE, .T., .T. }, ;
+      { "utf16nobom.prg", EdUtf16( "? 1" + CRLF + "? 2", .F. ) + Chr( 172 ) + Chr( 32 ), ENC_UTF16, .F., .T. }, ;
+      { "utf16benobom.prg", EdUtf16( "? 1" + Chr( 10 ) + "? 2", .T. ), ENC_UTF16BE, .F., .F. }, ;
       { "ascii.prg",  "? 1" + Chr( 13 ) + Chr( 10 ) + Chr( 13 ) + Chr( 10 ), IDE_EdDefaultEnc(), .F., .T. }, ;
       { "rtf.prg",    "{\rtf1 not rich}" + Chr( 13 ) + Chr( 10 ), ENC_UTF8, .F., .T. } }
 
@@ -772,6 +780,14 @@ PROCEDURE IDE_EdSelfTest( cOut )
          IDEED_MODIFIED( s_aDocs[ n ][ D_VIEW ], .T. )
          IDE_EdSave( n )
          T( aRes, "save " + a[ 1 ], hb_MemoRead( cDir + a[ 1 ] ) == a[ 2 ], hb_StrToHex( hb_MemoRead( cDir + a[ 1 ] ) ) )
+      NEXT
+      // a binary file is still refused, and the text shown stays
+      c := IDEED_GETTEXT( IDE_EdCurView() )
+      FOR EACH a IN { "MZ" + Chr( 144 ) + Chr( 0 ) + Chr( 3 ) + Chr( 0 ) + Chr( 0 ) + Chr( 0 ), "ab" + Chr( 0 ) + "cd", ;
+                      "a" + Chr( 0 ) + "b" + Chr( 0 ) + "c", Chr( 0 ) + Chr( 1 ) + Chr( 0 ) + Chr( 2 ), ;
+                      "a" + Chr( 0 ) + Chr( 0 ) + "b", Chr( 254 ) + Chr( 255 ) + Chr( 0 ) + "a" + Chr( 0 ) }
+         T( aRes, "binary refused " + hb_StrToHex( a ), IDEED_SETBYTES( IDE_EdCurView(), a, IDE_EdDefaultEnc() ) == NIL .AND. ;
+            IDEED_GETTEXT( IDE_EdCurView() ) == c, "taken as text" )
       NEXT
       T( aRes, "rtf stays text", hb_LeftEq( IDEED_GETTEXT( IDE_EdCurView() ), "{\rtf1 not rich}" ), IDEED_GETTEXT( IDE_EdCurView() ) )
 

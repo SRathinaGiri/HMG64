@@ -1,3 +1,31 @@
+-HMG 5.3 2026/12/22 (HMG53-PLAN.md)
+   - IDE: a file that cannot be saved is reported, with the reason (read-only, folder missing, no
+     permission, open in another program, disk full); until now the save failed silently and the
+     designer marked the form as saved. The form stays modified; New Form / Module / Include /
+     Report stop instead of listing a file that is not there; the build stops instead of using
+     the old .hbp. IDE\Source\ide_save.prg; tests\unit\idesave (17 checks)
+   - HMG_HttpGet / HMG_HttpPost / HMG_HttpRequest: a new fifth element, .T. only when the whole answer
+     came. A server that closed before sending its Content-Length gave status 200, part of the body
+     and no error; now the error says how many bytes came. nTimeoutMs, when given, limits the whole
+     call, redirects and body included (until now each step, so a server sending a byte at a time
+     never timed out): a call that passes a short limit for a long download needs a longer one.
+     Without nTimeoutMs nothing changes. Reported by danielmaximiliano. tests\unit\http (38 checks)
+   - IDE: a project may be in a folder whose name has spaces (C:\HMG Projects\Billing). New Project
+     refused it and Build did not quote the path. The project's own name still has no spaces.
+     build64.bat takes a quoted full path as its first parameter. Suggested by danielmaximiliano.
+     tests\ide (New Project, F5, HMGEdit and build64 in folders with spaces)
+   - IDE: option and comment lines of a .hbp keep their place when the project is saved; they were
+     moved after the modules. Suggested by danielmaximiliano. tests\unit\buildlog, tests\ide
+   - Editor: UTF-16 files, big-endian or without a BOM, open and are saved as they were; they were
+     refused as "not a text file". Suggested by danielmaximiliano. IDE.exe /edtest
+   - IDE: the report preview no longer waits for ever when the preview program cannot start or is
+     stopped: after 60 seconds without a preview the IDE asks whether to keep waiting. An open
+     preview may be read for any time. Suggested by danielmaximiliano. tests\unit\buildlog, tests\ide
+   - PostgreSQL (optional): SOURCE\HMGSQL\build-pgsql.ps1 builds Harbour's hbpgsql for your own
+     64-bit PostgreSQL client; HMG5 ships no PostgreSQL files. New sample SAMPLES\HFCL\SQL\POSTGRESQL_1.
+     HMG's bridge hmgpgsql works with it again (it called functions Harbour no longer has); close
+     with dbo := closedb( dbo ). Requested by dragancesu. tests\pgsql (18 checks, PostgreSQL 17.7)
+
 -HMG 5.2.2 2026/11/22
    - The installed folder no longer holds the test suite (tests\) or the developers' notes
      (design documents, plans, TOOLCHAIN.md, the repository README.md); they stay in the source

@@ -1504,6 +1504,16 @@ PROCEDURE AutoBuild()
       DEFINE TIMER Tmr_HbpTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_HbpTest.Enabled := .F., ;
          nParameterCount := 1, cParameters := { hb_argv( 2 ) }, OpenProject(), SaveProject(), ;
          HB_MEMOWRIT( hb_argv( 3 ), IDE_HbpBuildText( HB_MEMOREAD( hb_argv( 2 ) ) ) ), ExitProcess( 0 ) )
+   ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/BUILDTEST" .AND. ! Empty( hb_argv( 2 ) )
+      // HMG5 5.3 test mode (tests/ide): IDE.exe /buildtest <project.hbp> opens the project, builds and
+      // runs it as F5 does; the IDE stays open (a build's window ends this action), the test closes it
+      DEFINE TIMER Tmr_BuildTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_BuildTest.Enabled := .F., ;
+         nParameterCount := 1, cParameters := { hb_argv( 2 ) }, OpenProject(), RunApplication() )
+   ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/PREVIEWTEST" .AND. ! Empty( hb_argv( 2 ) )
+      // HMG5 5.3 test mode (tests/ide): IDE.exe /previewtest <folder> previews that folder's _TempReport.Rmg
+      // with the table in its _TempTable.Txt, and writes how the preview ended to preview.txt
+      DEFINE TIMER Tmr_PreviewTest OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_PreviewTest.Enabled := .F., ;
+         hb_cwd( hb_argv( 2 ) ), HB_MEMOWRIT( "preview.txt", IDE_PreviewRun( 60000 ) ), ExitProcess( 0 ) )
    ElseIf HMG_UPPER( hb_argv( 1 ) ) == "/FORM" .AND. ! Empty( hb_argv( 2 ) )
       // HMG5: IDE.exe /form <file.fmg> opens one form in the designer, without a project
       DEFINE TIMER Tmr_OpenForm OF Form_Main INTERVAL 300 ACTION ( Form_Main.Tmr_OpenForm.Enabled := .F., _Open( hb_argv( 2 ) ) )
@@ -1518,6 +1528,7 @@ PROCEDURE IDE_GridTest( cIn, cOut )
 //--------------------------------------------------------------------------
 // /gridtest: open, check, close; twice. One PASS/FAIL line each time in <out.txt>.
 LOCAL i, oErr
+MEMVAR _IDE_GridTestOut
 PUBLIC _IDE_GridTestOut := ""
    FOR i := 1 TO 2
       DEFINE TIMER Tmr_GridCheck OF Form_Main INTERVAL 200 ACTION IDE_GridTestCheck( i )
@@ -27276,8 +27287,9 @@ Local b
 			OpenFormName := ALLTRIM(OpenFormName) + '.fmg'
 		EndIf
 
-		SaveString ( OpenFormName , Code )
-		DesignFormModified := .F.
+		If SaveString ( OpenFormName , Code )   // HMG5 5.3: still modified when not saved
+			DesignFormModified := .F.
+		EndIf
 
 	EndIf
 
@@ -30384,7 +30396,7 @@ Local nTables := 0
 	IDE_AddRecent( FileName )   // HMG5
 
 	Project := IDE_MemoReadCRLF ( FileName )
-	IDE_HbpKeepSet( IDE_HbpOtherLines( Project ) )   // HMG5 5.2: option lines, comments, other files
+	IDE_HbpKeepSet( IDE_HbpFileLines( Project ) )   // HMG5 5.2: option lines, comments, other files
 
 	LineCount := MlCount (Project)
 
@@ -30447,6 +30459,7 @@ PROCEDURE SaveProject
 Local Project
 Local i
 Local Item
+Local aMods := {}
 
       If Empty(ProjectName)
          RETURN
@@ -30463,13 +30476,15 @@ Local Item
 			Item := ALLTRIM(Item)
 		endif
 
-		Project := Project + Item + CRLF
+		AAdd ( aMods , ALLTRIM(Item) )
 
 	Next i
 
-	AEval( IDE_HbpKeepGet(), {| c | Project += c + CRLF } )   // HMG5 5.2
+	AEval( IDE_HbpMerge( IDE_HbpKeepGet(), aMods ), {| c | Project += c + CRLF } )   // HMG5 5.3: each line in its place
 
-	SaveString ( ProjectName , Project )
+	If ! SaveString ( ProjectName , Project )   // HMG5 5.3: one message, not one per file
+		RETURN
+	EndIf
 
 	SaveResources()
 
@@ -30497,8 +30512,8 @@ Local xName, cMain, cOldProject := ProjectName
 		Projectname := HB_ULEFT ( ProjectName , HMG_LEN(ProjectName) - 4 )
 	EndIf
 
-	// HMG5: a space anywhere in the path (as before); the others in the file name only (a folder may have a dot)
-	if HB_UAT ( ' ' , ProjectName ) > 0
+	// HMG5: checked in the file name only: a folder may have a dot and, since 5.3, spaces
+	if HB_UAT ( ' ' , hb_FNameName( ProjectName ) + hb_FNameExt( ProjectName ) ) > 0
 		MsgStop (aMsgs [ 222 ],'HMG IDE')
 		RETURN
 	endif
@@ -31541,14 +31556,18 @@ Local lRetVal := .T.
 		If File ( Result )
 
 			If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
-				SaveString ( Result , cFormContent  )
+				If ! SaveString ( Result , cFormContent  )
+					RETURN (.F.)
+				EndIf
 			Else
 				RETURN (.F.)
 			EndIf
 
 		Else
 
-			SaveString ( Result , cFormContent )
+			If ! SaveString ( Result , cFormContent )
+				RETURN (.F.)
+			EndIf
 
 		EndIf
 
@@ -31564,7 +31583,9 @@ Local lRetVal := .T.
 
 			If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
 
-				SaveString ( Result , cFormContent )
+				If ! SaveString ( Result , cFormContent )
+					RETURN (.F.)
+				EndIf
 	
 			Else
 
@@ -31574,7 +31595,9 @@ Local lRetVal := .T.
 
 		Else
 
-			SaveString ( Result , cFormContent )
+			If ! SaveString ( Result , cFormContent )
+				RETURN (.F.)
+			EndIf
 
 		EndIf
 
@@ -31664,7 +31687,9 @@ Local cProgram := ''
 
 		If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
 
-			SaveString ( Result , cProgram )
+			If ! SaveString ( Result , cProgram )
+				RETURN
+			EndIf
 
 		Else
 
@@ -31674,7 +31699,9 @@ Local cProgram := ''
 
 	Else
 
-		SaveString ( Result , cProgram )
+		If ! SaveString ( Result , cProgram )
+			RETURN
+		EndIf
 
 	EndIf
 
@@ -31755,11 +31782,7 @@ Local lFound
 
 	Next i
 
-	If lFound == .F.
-
-		Project.List_3.AddItem ( Result )
-
-	Else
+	If lFound == .T.
 
 		If !MsgYesNo(Result +' already exists. Overwrite it ?')
 			RETURN
@@ -31767,15 +31790,14 @@ Local lFound
 
 	EndIf
 
-	IF _REPORTTYPE == 'OLD'
+	// HMG5 5.3: listed only once the file exists (the OLD and NEW templates were the same text)
+	If ! SaveString ( Result , 'DEFINE REPORT TEMPLATE' +CRLF + 'END REPORT')
+		RETURN
+	EndIf
 
-		SaveString ( Result , 'DEFINE REPORT TEMPLATE' +CRLF + 'END REPORT')
-
-	ELSEIF _REPORTTYPE == 'NEW'
-
-		SaveString ( Result , 'DEFINE REPORT TEMPLATE' +CRLF + 'END REPORT')
-
-	ENDIF
+	If lFound == .F.
+		Project.List_3.AddItem ( Result )
+	EndIf
 
 	Project.Tab_1.Value := 4
 	Project.List_3.Value := Project.List_3.ItemCount
@@ -39946,7 +39968,9 @@ PUBLIC cInclude			:= ''
 	c := HB_MEMOREAD ( cProjectFile )
 	o := IDE_HbpBuildText( c )
 
-	SaveString ( cProjectBaseName + '.hbp' , o )
+	If ! SaveString ( cProjectBaseName + '.hbp' , o )   // HMG5 5.3: not with the old .hbp
+		RETURN
+	EndIf
 
 	* Parameters definition ***********************************************
 
@@ -40047,7 +40071,7 @@ disablewindow (getformhandle('properties'))
 	ENDIF
 
 	if file ( cHmgFolder + "\BUILD64.BAT" )
-		EXECUTE FILE cHmgFolder + "\BUILD64.BAT " + cOption + cProjectBaseName + '.hbp ' + cProjectBaseName + '.hbc' WAIT HIDE
+		EXECUTE FILE '"' + cHmgFolder + '\BUILD64.BAT" ' + cOption + '"' + cProjectBaseName + '.hbp" "' + cProjectBaseName + '.hbc"' WAIT HIDE   // HMG5 5.3: quoted, folders may have spaces
 	else
 		msgstop (cHmgFolder + "\BUILD64.BAT " + 'Not Found!','HMG-IDE')
 	endif
@@ -42531,12 +42555,17 @@ Local cReport
 RETURN
 
 *-----------------------------------------------------------------------------*
-PROCEDURE SaveString ( cFileName , cString, lUTF8 )
+FUNCTION SaveString ( cFileName , cString, lUTF8 )
 *-----------------------------------------------------------------------------*
- Local nOutfile := NIL
-   lUTF8 := NIL
-   
-   HB_MEMOWRIT (cFileName, cString)
+// HMG5 5.3: returns .T. when saved; when Windows refuses, says why (ide_save.prg) and returns .F.
+// Until 5.3 a refused save (read-only file, no permission, file open elsewhere) was silent.
+ Local cWhy := ''
+   HB_SYMBOL_UNUSED( lUTF8 )
+
+   IF ! IDE_SaveText( cFileName , cString , @cWhy )
+      MsgStop ( 'The file could not be saved:' + CRLF + CRLF + cFileName + CRLF + CRLF + cWhy , 'HMG IDE' )
+      RETURN .F.
+   ENDIF
 
 /*
 	nOutfile := FCREATE( cFileName , FC_NORMAL)
@@ -42551,7 +42580,7 @@ PROCEDURE SaveString ( cFileName , cString, lUTF8 )
 
         FCLOSE(nOutfile)
 */
-RETURN
+RETURN .T.
 
 *-----------------------------------------------------------------------------*
 FUNCTION GetPaperSize()
@@ -42649,10 +42678,6 @@ Local i
 
 	Use 
 
-	SaveString ( 'RePreviewSemaforo.Txt' , '' )
-
-	GenerateReportApps()
-
 	rep_build_step_3.preview.enabled	:= .f.
 	rep_build_step_3.finish.enabled		:= .f.
 	rep_build_step_3.back.enabled		:= .f.
@@ -42670,17 +42695,9 @@ Local i
 	rep_build_step_3.label_5.value	:= aMsgs [ 253 ]
 
 
-	DELETE FILE ERROR.LOG
-
-	EXECUTE FILE "_CompileReport.Bat" PARAMETERS "_PreviewReport" HIDE
-
-	DO WHILE FILE('RePreviewSemaforo.Txt')
-		DO EVENTS
-		IF FILE ('ERROR.LOG')
-			MSGSTOP ( aMsgs [089] , 'HMG-IDE')
-			EXIT
-		ENDIF
-	ENDDO
+	If IDE_PreviewRun( 60000 ) == 'failed'   // HMG5 5.3
+		MSGSTOP ( aMsgs [089] , 'HMG-IDE')
+	EndIf
 
 	rep_build_step_3.label_3.value		:= ''
 	rep_build_step_3.label_4.value		:= ''
@@ -42709,6 +42726,26 @@ Local i
 
 RETURN
 
+// HMG5 5.3: builds and starts the preview of _TempReport.Rmg and waits until it is closed. Until
+// 5.3 the IDE waited for ever when the preview program could not start or was stopped.
+FUNCTION IDE_PreviewRun( nLimit )
+Local cEnd
+
+	SaveString ( 'RePreviewSemaforo.Txt' , '' )
+
+	GenerateReportApps()
+
+	DELETE FILE ERROR.LOG
+
+	EXECUTE FILE "_CompileReport.Bat" PARAMETERS "_PreviewReport" HIDE
+
+	cEnd := IDE_PreviewWait( 'RePreviewSemaforo.Txt' , nLimit , {|| DoEvents() , hb_idleSleep( 0.01 ) } , {|| FILE ('ERROR.LOG') } , ;
+		{|| MsgYesNo( 'The report preview has not opened after ' + hb_ntos( Int( nLimit / 1000 ) ) + ' seconds.' + CRLF + CRLF + 'Keep waiting?' , 'HMG-IDE' ) } )
+
+	DELETE FILE RePreviewSemaforo.Txt
+
+RETURN cEnd
+
 PROCEDURE GenerateReportApps
 Local CR 
 Local c 
@@ -42720,7 +42757,17 @@ Local c
 	c+='#include "hmg.ch"' + CR
 
 
+	c+='STATIC s_hFlag := -1' + CR
 	c+='FUNCTION Main ' + CR
+	c+='LOCAL n' + CR
+	// HMG5 5.3: held open while this program runs, see IDE_PreviewWait()
+	c+='FOR n := 1 TO 40' + CR
+	c+='   IF ( s_hFlag := FOpen( "RePreviewSemaforo.Txt", 1 + 32 ) ) != -1' + CR   // FO_WRITE + FO_DENYWRITE
+	c+='      FWrite( s_hFlag, "started" )' + CR
+	c+='      EXIT' + CR
+	c+='   ENDIF' + CR
+	c+='   hb_idleSleep( 0.05 )' + CR
+	c+='NEXT' + CR
 	c+='DEFINE WINDOW Win_1 ROW 0 COL 0 WIDTH 400 HEIGHT 400 TITLE "Report Preview" MAIN  ON INIT TEST()' + CR
 	c+='END WINDOW' + CR
 	c+='Win_1.Minimize' + CR
@@ -42737,6 +42784,7 @@ Local c
 
 
 	c+='     EXECUTE REPORT _TempReport PREVIEW ' + CR
+	c+='     FClose( s_hFlag )' + CR
 	c+='     DELETE FILE RePreviewSemaforo.Txt' + CR
 	c+='     Exit Program' + CR
 	c+='     QUIT' + CR
@@ -42746,6 +42794,7 @@ Local c
 
 	c+='     MSGSTOP( oError:Description + " " + oError:Operation  , "Report Error:" )' + CR
 
+	c+='     FClose( s_hFlag )' + CR
 	c+='     DELETE FILE RePreviewSemaforo.Txt' + CR
 	c+='     Exit Program' + CR
 
@@ -43888,7 +43937,9 @@ Local cProgram := ''
 
 		If MsgYesNo ( Result + ' ' + aMsgs [ 227 ] )
 
-			SaveString ( Result , cProgram )
+			If ! SaveString ( Result , cProgram )
+				RETURN
+			EndIf
 
 		Else
 
@@ -43898,7 +43949,9 @@ Local cProgram := ''
 
 	Else
 
-		SaveString ( Result , cProgram )
+		If ! SaveString ( Result , cProgram )
+			RETURN
+		EndIf
 
 	EndIf
 
@@ -44640,7 +44693,9 @@ Local i, item
 	cModule += '' + CRLF
 	cModule += 'RETURN Nil' + CRLF
 
-	SaveString ( cFileName , cModule )
+	If ! SaveString ( cFileName , cModule )
+		RETURN .f.
+	EndIf
 
 	Project.List_1.AddItem ( cFileName )
 
